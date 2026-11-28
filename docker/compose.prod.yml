@@ -1,0 +1,38 @@
+# Override de producción para Emporio.
+# Uso:
+#   docker compose -f docker-compose.yml -f docker/compose.prod.yml up -d --build
+#
+# Deja la aplicación escuchando solo en loopback para que un proxy inverso
+# (Caddy, Nginx, Traefik) termine TLS. No publiques este puerto directamente.
+#
+# A diferencia del compose de desarrollo, aquí las claves son obligatorias:
+# sin MARIADB_PASSWORD, MARIADB_ROOT_PASSWORD ni ADMIN_PASSWORD en .env este
+# archivo no interpola, para no desplegar nunca con las credenciales de prueba.
+services:
+  db:
+    environment:
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD:?Define MARIADB_PASSWORD en .env para producción}
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?Define MARIADB_ROOT_PASSWORD en .env para producción}
+    mem_limit: 1g
+    cpus: 1.0
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  app:
+    ports: !override
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    environment:
+      DB_PASSWORD: ${MARIADB_PASSWORD:?Define MARIADB_PASSWORD en .env para producción}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Define ADMIN_PASSWORD en .env para producción}
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+      SERVER_SERVLET_SESSION_COOKIE_SECURE: "true"
+    mem_limit: 512m
+    cpus: 1.0
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
