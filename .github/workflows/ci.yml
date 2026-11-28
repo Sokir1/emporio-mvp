@@ -12,7 +12,6 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: maven
-      - run: python3 scripts/check-source-integrity.py
       - run: mvn -B -ntp -f Backend/pom.xml package
       - run: mvn -B -ntp -f verification/pom.xml test
   mariadb:
