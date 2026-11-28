@@ -1,101 +1,151 @@
 # Emporio · Ventas, inventario y bodega
 
-![Java](https://img.shields.io/badge/Java-17-244b6b?logo=openjdk&logoColor=white)
-![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.5.6-6db33f?logo=springboot&logoColor=white)
-![MariaDB](https://img.shields.io/badge/MariaDB-JDBC-003545?logo=mariadb&logoColor=white)
-![Windows](https://img.shields.io/badge/Escritorio-Windows-315c45)
-![CI](https://github.com/Sokir1/emporio-mvp/actions/workflows/ci.yml/badge.svg)
+![Java](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.5.6-6DB33F?logo=springboot&logoColor=white)
+![Thymeleaf](https://img.shields.io/badge/Thymeleaf-3.1-005F0F?logo=thymeleaf&logoColor=white)
+![MariaDB](https://img.shields.io/badge/MariaDB-11.4-003545?logo=mariadb&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+[![CI](https://github.com/Sokir1/emporio-mvp/actions/workflows/ci.yml/badge.svg)](https://github.com/Sokir1/emporio-mvp/actions/workflows/ci.yml)
 
-Sistema para registrar ventas, controlar existencias por lote y consultar ubicaciones y vencimientos. Desarrollado para el contexto del Emporio Frutos Secos y Quesos / Comercializadora Ángel de Ovalle, con interfaz web y aplicación de escritorio Windows que utilizan el mismo backend.
+Sistema de ventas e inventario para el **Emporio Frutos Secos y Quesos / Comercializadora Ángel** (Ovalle, Chile). Registra ventas, descuenta existencias por lote con FEFO, controla vencimientos, retenciones y traslados, y deja trazabilidad de cada cambio de stock. La interfaz web está hecha con Thymeleaf; una aplicación Windows con WebView2 muestra esa misma web y administra el arranque local.
 
-## Qué resuelve
+## El dominio en 6 reglas
 
-- Catálogo de productos con precios en CLP, unidades y stock mínimo.
-- Entradas por lote, proveedor, ubicación, calidad y vencimiento.
-- Ventas de varios productos, por unidad o a granel con tres decimales en kg.
-- Descuento FEFO: consume primero los lotes aptos que vencen antes.
-- Traslados, conteos, mermas y retención de lotes, con historial y responsable.
-- Alertas de reposición y vencimiento, exportación CSV y anulación de ventas.
-- Roles Administración / Ventas, protección CSRF y cambio de contraseña desde Mi cuenta.
+1. **FEFO.** Al vender, los lotes aptos de la ubicación elegida se ordenan por vencimiento ascendente —los lotes sin vencimiento van al final—, luego por fecha de recepción e id. Se consume primero el que vence antes (`InventoryService.sell`).
+2. **Stock vendible por lote.** Un lote es vendible solo si tiene cantidad mayor que cero, calidad `APTO`, no está vencido y pertenece a la ubicación seleccionada. Un lote que vence hoy todavía se puede vender; los retenidos y vencidos se informan aparte (`InventoryService.available`).
+3. **Bloqueo por producto.** Toda escritura de stock bloquea el producto con `SELECT ... FOR UPDATE`. En una venta con varios productos, los bloqueos se toman siempre en orden ascendente de id; dos ventas no pueden descontar las mismas existencias (`ProductRepository.lockById`).
+4. **Anulación con reposición.** Anular una venta exige motivo, repone cada tramo al lote original y deja la venta marcada como anulada. No se puede anular dos veces ni anular una parte de la venta (`InventoryService.cancelSale`).
+5. **Auditoría de movimientos.** Cada entrada, traslado, ajuste, cambio de calidad, venta y anulación genera un `Movement` con lote, tipo, delta, actor, motivo, fecha y venta asociada. Se escribe en la misma transacción que el cambio de stock.
+6. **Unidades y redondeo.** `kg` admite hasta 3 decimales; `unidad` exige cantidades enteras. Los precios y totales son montos enteros en pesos chilenos. Las cantidades se guardan como `DECIMAL(12,3)` y una venta repartida entre lotes redondea una sola vez por producto, no por tramo.
+
+La explicación completa está en [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) y el diccionario de tablas en [docs/MODELO-DE-DATOS.md](docs/MODELO-DE-DATOS.md).
 
 ## Arquitectura
 
 ```mermaid
 flowchart LR
-    Web[Vistas Thymeleaf] --> MVC[Controladores Spring MVC]
-    Desktop[Windows / WebView2] --> Web
-    MVC --> Services[Servicios transaccionales]
-    Services --> JPA[Repositorios JPA]
-    JPA --> DB[(MariaDB)]
-    Flyway[Migraciones Flyway] --> DB
+    subgraph Clientes
+        Browser[Navegador]
+        Desktop[Emporio.exe<br/>WinForms + WebView2]
+    end
+
+    subgraph App["Aplicación Spring Boot"]
+        Security[Spring Security<br/>form login y roles]
+        MVC[EmporioController<br/>Spring MVC]
+        Views[Plantillas Thymeleaf]
+        Service[InventoryService<br/>escritura transaccional]
+        Queries[InventoryQueries<br/>lecturas]
+        Repos[Spring Data JPA]
+        Flyway[Flyway]
+    end
+
+    DB[(MariaDB 11.x)]
+
+    Browser -->|HTTP| Security
+    Desktop -->|HTTP 127.0.0.1| Security
+    Security --> MVC
+    MVC --> Views
+    MVC --> Service
+    MVC --> Queries
+    MVC -.->|lecturas directas| Repos
+    Service --> Repos
+    Queries --> Repos
+    Repos --> DB
+    Flyway -->|crea y versiona el esquema| DB
 ```
 
-Las operaciones de stock se ejecutan en transacciones. Los bloqueos por producto protegen las ventas simultáneas; los lotes vencidos o retenidos quedan fuera del stock vendible. Una venta con stock insuficiente revierte todos sus cambios.
+Thymeleaf renderiza en el servidor: los formularios son `POST` con CSRF y la respuesta es una redirección. No hay una API REST separada. La aplicación de escritorio no reimplementa la interfaz: abre la misma web en WebView2 contra el backend local. Flyway crea el esquema y Hibernate lo valida (`ddl-auto=validate`).
 
-## Versión y procedencia
+## Cómo correrlo
 
-Los directorios **Backend**, **Frontend** y **Escritorio**, junto con `LEEME.txt`, contienen los archivos de código de la entrega final **Emporio-Web-y-App.zip**, conservados sin modificar. `source-manifest.json` registra sus hashes SHA-256 para comprobarlo.
-
-El repositorio añade documentación y un módulo de verificación independiente. No contiene las credenciales, datos de MariaDB, respaldos ni ejecutables de la instalación privada. El ZIP de entrega se conserva fuera del repositorio.
-
-## Estructura
-
-| Directorio | Contenido |
-| --- | --- |
-| `Backend` | Java, Spring Boot, entidades, servicios, controladores y migraciones |
-| `Frontend` | Plantillas HTML, CSS, JavaScript y marca SVG |
-| `Escritorio` | Código C#, abridores, scripts y bibliotecas WebView2 de la entrega |
-| `verification` | Pruebas existentes del proyecto, ejecutadas sobre las fuentes finales |
-| `docs` | Guía de compilación y alcance de la publicación |
-
-## Compilar y ejecutar la web
-
-Requisitos: **JDK 17 o superior**, Maven y una base MariaDB vacía para esta aplicación. El backend incluye el directorio Frontend al compilar; ambos deben permanecer juntos.
+### Docker Compose (3 comandos)
 
 ```powershell
-mvn -B -f Backend/pom.xml package
+git clone https://github.com/Sokir1/emporio-mvp.git
+cd emporio-mvp
+docker compose up -d --build
 ```
 
-Crea la base `emporio` con codificación `utf8mb4` y un usuario con permisos para aplicar las migraciones y operar sobre esa base. Después configura la conexión y una contraseña inicial propia para el administrador:
+Cuando `docker compose ps` muestre el servicio `app` como `healthy`, abre <http://127.0.0.1:8080>. Sin `.env`, el stack usa las credenciales de desarrollo conocidas de `docker-compose.yml`; para claves propias, copia `.env.example` a `.env` antes de levantar. El administrador inicial se crea al arrancar con `ADMIN_PASSWORD`; los detalles de variables, respaldos y producción están en [docs/DESPLIEGUE.md](docs/DESPLIEGUE.md).
+
+**Qué está verificado:** la compilación del backend y la suite de `verification` con H2 se ejecutaron en este repositorio con el Maven Wrapper (ver [Verificación](#verificación)). La ruta Docker requiere Docker Desktop y se comprueba con los comandos de `docs/DESPLIEGUE.md`; la suite rápida no levanta contenedores, mientras que las pruebas etiquetadas `mariadb-it` usan Testcontainers y se ejecutan aparte.
+
+### Vía manual con Maven
+
+Requisitos: JDK 21 o superior, una instancia de MariaDB 11.x y el Maven Wrapper incluido en el repositorio (no hace falta instalar Maven). Crea una base `emporio` con codificación `utf8mb4` y un usuario con permisos para aplicar las migraciones y operar sobre ella.
 
 ```powershell
+.\mvnw.cmd -B -f Backend/pom.xml clean package
+
 $env:DB_URL = 'jdbc:mariadb://127.0.0.1:3306/emporio'
-$env:DB_USER = 'usuario_de_la_aplicacion'
+$env:DB_USER = 'emporio_app'
 $env:DB_PASSWORD = 'tu_clave_local'
-$env:ADMIN_PASSWORD = 'elige_una_clave_inicial_propia'
+$env:ADMIN_PASSWORD = 'elige_una_clave_inicial_de_10_o_mas_caracteres'
+
 java -jar Backend/target/emporio-1.0.0.jar
 ```
 
-Abre **http://127.0.0.1:8080**. El usuario inicial es `admin`; la contraseña debe tener al menos 10 caracteres y hasta 72 bytes. Se utiliza solo al crear la primera cuenta y no reemplaza una contraseña existente. La ejecución escucha en este equipo por defecto.
+En Linux o macOS usa `./mvnw` y `export` en lugar de `$env:`. Abre <http://127.0.0.1:8080>; el usuario inicial es `admin` y la contraseña es la que definiste en `ADMIN_PASSWORD`. Esa clave se usa solo al crear la primera cuenta: si la base ya tiene usuarios, no reemplaza una contraseña existente. La contraseña debe tener entre 10 caracteres y 72 bytes.
 
-Flyway crea el esquema y Hibernate lo valida. Las credenciales se configuran localmente y no se guardan en Git. Puedes conectar DBeaver con los mismos parámetros de MariaDB.
-
-## Aplicación de escritorio
-
-La entrega final incorpora abridores para la aplicación Windows y la página web. El código se conserva en `Escritorio`; para compilarlo en Windows, sigue [la guía de escritorio](docs/ESCRITORIO.md).
-
-Compilar el backend no genera automáticamente el paquete portable completo. Ese paquete también necesita Java, MariaDB y la estructura de ejecución descrita en la guía.
+Flyway crea el esquema, Hibernate lo valida y la aplicación escucha en `127.0.0.1:8080` por defecto. Las credenciales se configuran por variables de entorno y no se guardan en Git.
 
 ## Verificación
 
 ```powershell
-mvn -B -f verification/pom.xml test
-python scripts/check-source-integrity.py
+.\mvnw.cmd -f verification/pom.xml verify
 ```
 
-El módulo de pruebas compila directamente `Backend/src/main/java` y carga las vistas de `Frontend`. Usa H2 en memoria por defecto; no se conecta a tu instalación privada ni altera las fuentes finales.
+El módulo `verification` compila las fuentes reales de `Backend/src/main/java`, carga las vistas de `Frontend` y ejecuta las pruebas con H2 en memoria; no necesita MariaDB ni Docker. Al terminar deja el reporte de cobertura JaCoCo en `verification/target/site/jacoco/index.html`.
 
-Para ejecutar las mismas pruebas contra MariaDB, configura `TEST_DB_URL`, `TEST_DB_USER` y `TEST_DB_PASSWORD` apuntando **exclusivamente a una base de pruebas vacía**:
+Para ejecutar las mismas pruebas contra MariaDB, apunta las variables a una base de pruebas **vacía y exclusiva** (las pruebas vacían tablas de inventario):
 
 ```powershell
-mvn -B -f verification/pom.xml test -Dtest.profile=maria-test
+$env:TEST_DB_URL = 'jdbc:mariadb://127.0.0.1:3307/emporio_test'
+$env:TEST_DB_USER = 'emporio_test'
+$env:TEST_DB_PASSWORD = 'tu_clave_de_pruebas'
+
+.\mvnw.cmd -f verification/pom.xml test -Dtest.profile=maria-test
 ```
 
-Las pruebas vacían tablas de inventario de esa base. GitHub Actions usa entornos aislados para compilar, probar y comprobar la integridad de las fuentes.
+Las pruebas de integración etiquetadas `mariadb-it` usan Testcontainers y se ejecutan aparte; los comandos y la diferencia entre pruebas rápidas e integración están en [docs/BUILD.md](docs/BUILD.md). GitHub Actions compila y ejecuta estas verificaciones en entornos aislados.
 
-## Alcance
+## Estructura
 
-Las ventas son registros internos: no emiten boletas ni facturas del SII. La validación con las personas del negocio, su catálogo y sus reglas operativas sigue siendo necesaria. El MVP no integra balanzas ni códigos de barras, órdenes de compra o devoluciones parciales. El listado de ventas muestra los últimos 100 registros y el de movimientos los últimos 200; el historial completo permanece en MariaDB.
+| Ruta | Contenido |
+| --- | --- |
+| `Backend/` | Proyecto Spring Boot: configuración, controladores, servicios, entidades, repositorios y migraciones Flyway |
+| `Backend/src/main/resources/db/migration/` | Migraciones versionadas del esquema (`V1__inventario.sql`) |
+| `Frontend/` | 16 plantillas Thymeleaf, CSS, JavaScript y la marca SVG |
+| `Escritorio/` | Código C# de Windows Forms + WebView2, abridores y scripts de arranque, respaldo y parada |
+| `verification/` | Módulo Maven independiente que compila las fuentes de `Backend` y ejecuta las pruebas del sistema sobre H2 o MariaDB |
+| `docs/` | Arquitectura, ADRs, modelo de datos, compilación, despliegue y guía del escritorio |
+| `docs/adr/` | Decisiones de arquitectura en formato MADR |
+| `.github/workflows/ci.yml` | Compilación y verificación continuas |
+| `docker-compose.yml` y `Backend/Dockerfile` | Arranque de la aplicación y MariaDB con Docker Compose |
+
+## Alcance y limitaciones
+
+- Las ventas son **registros internos**: no emiten boletas ni facturas del SII. El sistema no es un punto de venta fiscal.
+- No integra balanzas, códigos de barras, órdenes de compra ni devoluciones parciales. La anulación devuelve la venta completa a sus lotes originales.
+- Los listados no están paginados: ventas muestra los últimos 100 registros, movimientos los últimos 200 e historial de producto los últimos 100. El resto permanece en MariaDB.
+- Una instalación atiende un negocio; las ubicaciones son lugares de bodega, no sucursales. Los roles disponibles son `ADMIN` y `VENTAS`.
+- No hay tablero de métricas ni observabilidad configurada, y las alertas son solo de pantalla (reposición y vencimiento), sin notificaciones externas.
+- La aplicación de escritorio es Windows: depende del paquete local, de Java y de WebView2 Runtime. La web puede ejecutarse en otro sistema operativo.
+- La cobertura de pruebas está en ampliación; no hay umbral de cobertura que bloquee el build.
+
+La validación con las personas del negocio, su catálogo y sus reglas operativas sigue siendo necesaria antes de usar el sistema como registro único.
+
+## Documentación
+
+- [Arquitectura](docs/ARCHITECTURE.md): contexto, contenedores, modelo de datos, flujos y concurrencia.
+- [Modelo de datos](docs/MODELO-DE-DATOS.md): diccionario de todas las tablas y columnas.
+- [Decisiones de arquitectura](docs/adr/): seis ADR en formato MADR.
+- [Compilación y pruebas](docs/BUILD.md): build, pruebas rápidas, MariaDB/Testcontainers y JaCoCo.
+- [Despliegue con Docker](docs/DESPLIEGUE.md): variables, puertos, respaldos y producción.
+- [Aplicación de escritorio](docs/ESCRITORIO.md): compilación del paquete Windows y estructura del ZIP.
+- [Contribución](CONTRIBUTING.md): puesta en marcha, reglas de cambio y checklist de PR.
+
+## Licencia y procedencia
 
 Las bibliotecas WebView2 conservan sus [licencias](Escritorio/dependencias/webview2/LICENSE.txt) y avisos originales. No se asigna una licencia nueva al código del proyecto sin una decisión del titular.
 
