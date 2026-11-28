@@ -3,6 +3,7 @@ package cl.emporio.service;
 import cl.emporio.controller.Forms;
 import cl.emporio.model.*;
 import cl.emporio.repository.*;
+import cl.emporio.service.metricas.MetricasInventario;
 import jakarta.persistence.EntityManager;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -26,14 +27,15 @@ public class InventoryService {
     private final PasswordEncoder passwords;
     private final BusinessClock clock;
     private final EntityManager em;
+    private final MetricasInventario metricas;
 
     public InventoryService(ProductRepository products, LotRepository lots, LocationRepository locations,
         SupplierRepository suppliers, SaleRepository sales, SaleLineRepository lines,
         MovementRepository movements, UserRepository users, PasswordEncoder passwords,
-        BusinessClock clock, EntityManager em) {
+        BusinessClock clock, EntityManager em, MetricasInventario metricas) {
         this.products=products; this.lots=lots; this.locations=locations; this.suppliers=suppliers;
         this.sales=sales; this.lines=lines; this.movements=movements; this.users=users;
-        this.passwords=passwords; this.clock=clock; this.em=em;
+        this.passwords=passwords; this.clock=clock; this.em=em; this.metricas=metricas;
     }
 
     public Product saveProduct(Long id, Forms.ProductForm f) {
@@ -85,7 +87,7 @@ public class InventoryService {
         l.supplier=f.supplierId==null ? null : suppliers.findById(f.supplierId).orElseThrow(() -> new BusinessException("Proveedor no encontrado."));
         l.code=required(f.code,60,"Lote"); l.quantity=quantity(f.quantity,p.unit,false);
         l.unitCost=money(f.unitCost); l.receivedOn=f.receivedOn; l.expiresOn=f.expiresOn; l.quality=f.quality;
-        lots.save(l); audit(l,"ENTRADA",l.quantity,actor,required(f.reason,250,"Referencia"),null); return l;
+        lots.save(l); audit(l,"ENTRADA",l.quantity,actor,required(f.reason,250,"Referencia"),null); metricas.loteRecibido(); return l;
     }
 
     public void transfer(Long lotId, Long destinationId, BigDecimal amount, String reason, String actor) {
@@ -158,6 +160,7 @@ public class InventoryService {
             }
             sale.total=sale.total.add(productSubtotal);
         }
+        metricas.ventaCreada();
         return sale;
     }
 
@@ -173,7 +176,7 @@ public class InventoryService {
             audit(line.lot,"ANULACIÓN",line.quantity,actor,reason,sale);
             em.flush(); // Un producto puede haber sido vendido desde varios tramos del mismo lote.
         }
-        sale.cancelled=true; sale.cancellationReason=reason;
+        sale.cancelled=true; sale.cancellationReason=reason; metricas.anulada();
     }
 
     public AppUser createUser(Forms.UserForm f) {
