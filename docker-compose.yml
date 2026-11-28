@@ -1,0 +1,66 @@
+# Emporio · stack local del sistema de ventas e inventario.
+#
+#   docker compose up -d --build    # construye y levanta aplicación + MariaDB
+#   docker compose ps               # estado de los servicios
+#   docker compose down             # detiene sin borrar los datos
+#   docker compose down -v          # detiene y borra también la base
+#
+# Sin .env, el stack arranca con credenciales de DESARROLLO conocidas para que
+# `docker compose up` funcione recién clonado el repositorio. Antes de publicar
+# la aplicación, copia .env.example a .env con claves propias: el override
+# docker/compose.prod.yml las exige (ver docs/DESPLIEGUE.md).
+name: emporio
+
+services:
+  db:
+    image: mariadb:11.4
+    environment:
+      MARIADB_DATABASE: emporio
+      MARIADB_USER: ${MARIADB_USER:-emporio_app}
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD:-emporio_app_dev}
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:-emporio_root_dev}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    stop_grace_period: 60s
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: Backend/Dockerfile
+    image: emporio-app:1.0.0
+    environment:
+      # Dentro del contenedor la aplicación siempre escucha en 8080; APP_PORT
+      # solo cambia el puerto publicado en el equipo anfitrión (ver `ports`).
+      APP_HOST: 0.0.0.0
+      APP_PORT: 8080
+      DB_URL: jdbc:mariadb://db:3306/emporio
+      DB_USER: ${MARIADB_USER:-emporio_app}
+      DB_PASSWORD: ${MARIADB_PASSWORD:-emporio_app_dev}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-emporio_admin_dev}
+      JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=25.0 -XX:+ExitOnOutOfMemoryError}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/login"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+
+volumes:
+  db-data:
