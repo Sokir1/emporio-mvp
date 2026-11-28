@@ -57,6 +57,7 @@ class ConcurrencyTest {
     @Mock PasswordEncoder passwords;
     @Mock BusinessClock clock;
     @Mock EntityManager em;
+    @Mock cl.emporio.service.metricas.MetricasInventario metricas;
 
     private InventoryService inventory;
     private Location sala;
@@ -64,7 +65,7 @@ class ConcurrencyTest {
     @BeforeEach
     void crearServicio() {
         inventory = new InventoryService(products, lots, locations, suppliers, sales, lines, movements,
-                users, passwords, clock, em);
+                users, passwords, clock, em, metricas);
         sala = new Location();
         sala.id = 1L;
         sala.name = "Sala";
