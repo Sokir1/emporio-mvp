@@ -136,7 +136,8 @@ Las reglas están en `SecurityConfig` (método `security`). Lo público es solo:
 | `/bodega/**` | POST | ADMIN (traslado, ajuste y calidad) |
 | `/ubicaciones/**`, `/proveedores/**`, `/usuarios/**` | GET/POST | ADMIN |
 | `/ventas/*/anular` | POST | ADMIN |
-| Resumen, productos, bodega, ventas, alertas, movimientos, “Mi cuenta”, CSV | GET/POST | Cualquier usuario autenticado |
+| `/reportes/**` (incluye `/reportes/inventario.csv`) | GET | ADMIN |
+| Resumen, productos, bodega, ventas, alertas, movimientos, “Mi cuenta” | GET/POST | Cualquier usuario autenticado |
 | `/actuator/**` | * | Cadena aparte en `ActuatorSecurityConfig` |
 
 Respuestas de error:
@@ -305,6 +306,19 @@ La clase `verification/src/test/java/cl/emporio/SecurityTest.java` comprueba:
 - bloqueo tras los intentos configurados, mensaje claro y limpieza al ingresar;
 - página 404 amable con referencia de soporte.
 
+La clase `verification/src/test/java/cl/emporio/web/AutorizacionTest.java` audita
+la autorización de todas las rutas:
+
+- declara en una tabla el rol esperado de cada `@RequestMapping` de
+  `EmporioController` y `PaginaLoginBloqueadoController`; la prueba de reflexión
+  falla si aparece una ruta nueva sin declarar (o si se elimina una existente);
+- comprueba que `VENTAS` recibe 403 con la página propia en todas las rutas ADMIN,
+  incluida la exportación `/reportes/inventario.csv`;
+- comprueba que `ADMIN` abre las pantallas de administración y completa las
+  acciones sensibles (alta/edición, entradas, bodega, catálogos, usuarios,
+  anulación y exportación);
+- comprueba que toda ruta no pública redirige al login sin sesión.
+
 Con la aplicación levantada:
 
 ```bash
@@ -354,5 +368,6 @@ escuchando en `127.0.0.1` o en la LAN y no exponerla directamente.
 - `Backend/src/main/java/cl/emporio/security/`
 - `Frontend/templates/seguridad.html`
 - `verification/src/test/java/cl/emporio/SecurityTest.java`
+- `verification/src/test/java/cl/emporio/web/AutorizacionTest.java`
 - `docs/OPERACION.md` (actuator, request-id y logs)
 - `docs/DESPLIEGUE.md` (TLS, Docker y rotación)

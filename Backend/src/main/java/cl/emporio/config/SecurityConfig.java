@@ -133,13 +133,19 @@ public class SecurityConfig {
         return http
             .authorizeHttpRequests(a -> a
                 .requestMatchers(PUBLICAS).permitAll()
+                // Reportes y exportaciones: solo ADMIN. La regla cubre explícitamente
+                // /reportes/inventario.csv y cualquier reporte que se agregue después,
+                // con cualquier método, para que no vuelva a quedar abierto por descuido.
+                .requestMatchers("/reportes/**").hasRole("ADMIN")
                 // Rutas administrativas explícitas, antes de las reglas generales.
+                // El orden importa: lo más específico (/productos/nuevo) va antes que
+                // cualquier regla de prefijo y antes del comodín final.
                 .requestMatchers(HttpMethod.GET, "/productos/nuevo", "/productos/*/editar",
                     "/entradas/nueva", "/ubicaciones/**", "/proveedores/**", "/usuarios/**").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.POST, "/productos/**", "/entradas/**", "/ubicaciones/**",
                     "/proveedores/**", "/usuarios/**", "/bodega/**", "/ventas/*/anular").hasRole("ADMIN")
                 // Todo lo demás (resumen, productos, bodega, ventas, alertas, movimientos,
-                // mi cuenta, exportación de inventario) exige una sesión autenticada.
+                // mi cuenta) exige una sesión autenticada: es el uso diario de VENTAS.
                 .anyRequest().authenticated())
             .formLogin(f -> f
                 .loginPage("/login")
