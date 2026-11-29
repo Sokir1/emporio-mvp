@@ -129,7 +129,7 @@ Las pruebas de integración etiquetadas `mariadb-it` usan Testcontainers y se ej
 | Ruta | Contenido |
 | --- | --- |
 | `Backend/` | Proyecto Spring Boot: configuración, controladores, servicios, entidades, repositorios y migraciones Flyway |
-| `Backend/src/main/resources/db/migration/` | Migraciones versionadas del esquema (`V1__inventario.sql`) |
+| `Backend/src/main/resources/db/migration/` | Migraciones versionadas del esquema (`V1__inventario.sql` y `V2__constraints_y_indices.sql`) |
 | `Frontend/` | 16 plantillas Thymeleaf, CSS, JavaScript y la marca SVG |
 | `Escritorio/` | Código C# de Windows Forms + WebView2, abridores y scripts de arranque, respaldo y parada |
 | `verification/` | Módulo Maven independiente que compila las fuentes de `Backend` y ejecuta las pruebas del sistema sobre H2 o MariaDB |
@@ -142,7 +142,7 @@ Las pruebas de integración etiquetadas `mariadb-it` usan Testcontainers y se ej
 
 - Las ventas son **registros internos**: no emiten boletas ni facturas del SII. El sistema no es un punto de venta fiscal.
 - No integra balanzas, códigos de barras, órdenes de compra ni devoluciones parciales. La anulación devuelve la venta completa a sus lotes originales.
-- Los listados no están paginados: ventas muestra los últimos 100 registros, movimientos los últimos 200 e historial de producto los últimos 100. El resto permanece en MariaDB.
+- Ventas, movimientos, bodega, productos e historial de producto están paginados en SQL (20 registros por página, máximo 100) y aceptan filtros por texto, fecha, estado, tipo, calidad o ubicación según la pantalla. La exportación CSV y las métricas del tablero siguen resolviéndose sobre el catálogo completo.
 - Una instalación atiende un negocio; las ubicaciones son lugares de bodega, no sucursales. Los roles disponibles son `ADMIN` y `VENTAS`.
 - No hay tablero de métricas ni observabilidad configurada, y las alertas son solo de pantalla (reposición y vencimiento), sin notificaciones externas.
 - La aplicación de escritorio es Windows: depende del paquete local, de Java y de WebView2 Runtime. La web puede ejecutarse en otro sistema operativo.

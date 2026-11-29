@@ -1,6 +1,6 @@
 # Arquitectura de Emporio
 
-Emporio es un sistema de ventas, inventario y bodega para el Emporio Frutos Secos y Quesos / Comercializadora Ángel, en Ovalle. Este documento describe los actores, los contenedores, el modelo de datos, los flujos críticos y las reglas de dependencia del código. Se escribió contrastando `Backend/src/main/java`, la migración `V1__inventario.sql` y las plantillas de `Frontend`; las decisiones se registran en [`docs/adr/`](adr/) y el diccionario de columnas en [`docs/MODELO-DE-DATOS.md`](MODELO-DE-DATOS.md).
+Emporio es un sistema de ventas, inventario y bodega para el Emporio Frutos Secos y Quesos / Comercializadora Ángel, en Ovalle. Este documento describe los actores, los contenedores, el modelo de datos, los flujos críticos y las reglas de dependencia del código. Se escribió contrastando `Backend/src/main/java`, las migraciones `V1__inventario.sql` y `V2__constraints_y_indices.sql` y las plantillas de `Frontend`; las decisiones se registran en [`docs/adr/`](adr/) y el diccionario de columnas en [`docs/MODELO-DE-DATOS.md`](MODELO-DE-DATOS.md).
 
 ## 1. Contexto y actores
 
@@ -35,7 +35,7 @@ flowchart LR
     Service --> Repos
     Queries --> Repos
     Repos -->|Hibernate valida| DB[(MariaDB 11.x)]
-    Flyway[Flyway] -->|V1__inventario.sql| DB
+    Flyway[Flyway] -->|V1 + V2| DB
 ```
 
 | Contenedor | Tecnología | Responsabilidad |
@@ -45,7 +45,7 @@ flowchart LR
 | Servicios | Spring `@Service` | `InventoryService` concentra las escrituras de stock; `InventoryQueries` arma las vistas de lectura |
 | Persistencia | Spring Data JPA + Hibernate | Repositorios, entidades y bloqueo pesimista; `open-in-view=false` |
 | Base de datos | MariaDB | Estado durable; el esquema lo crea y versiona Flyway |
-| Migraciones | Flyway | Aplica `V1__inventario.sql` al arrancar; Hibernate solo valida |
+| Migraciones | Flyway | Aplica `V1__inventario.sql` y `V2__constraints_y_indices.sql` al arrancar; Hibernate solo valida |
 
 No hay una API REST pública ni una SPA. El escritorio no reimplementa pantallas: el paquete Windows incluye Java y MariaDB locales y el lanzador `Escritorio/Emporio.ps1` arranca el backend en `127.0.0.1`. El módulo `verification` es infraestructura de pruebas y Docker Compose es una vía de despliegue local; ninguno forma parte del runtime web.
 
@@ -309,12 +309,12 @@ Por defecto el servidor escucha en `127.0.0.1:8080`; no publica TLS. Para produc
 
 | Área | Deuda actual | Impacto | Próximo paso |
 | --- | --- | --- | --- |
-| Paginación | `queries.stock()` carga todos los productos y lotes; las listas usan `findTop100/200` y el historial de producto se corta en 100 | Memoria y latencia crecen con el histórico | Paginar en SQL y filtrar en la base, no en memoria |
+| Paginación | Los listados (ventas, movimientos, bodega, productos e historial de producto) ya paginan y filtran en SQL con `Page`/`Pageable`; `queries.stock()` sigue cargando el catálogo completo para el CSV y las métricas del tablero | El HTML ya no depende del tamaño del histórico; quedan dos lecturas agregadas de catálogo completo | Evaluar paginación por cursor si crece el volumen y cachear las métricas del tablero |
 | Operación y calidad | Actuator está en el build, pero no hay tablero ni logs correlacionados; la suite no tiene umbral de cobertura y SpotBugs no falla la compilación | Poca visibilidad operativa y regresiones silenciosas | Exponer health/métricas y fijar umbrales cuando la suite esté estable |
 | Acoplamiento | `InventoryService` depende de `Forms` del paquete `controller` | Dificulta reutilizar el servicio fuera de la web | Mover los formularios a DTOs de servicio |
 | Bloqueo | El lock es por producto y sin timeout ni reintento | Serializa ventas de ubicaciones distintas; una transacción lenta bloquea | Medir contención y evaluar locks por lote o reintentos |
-| Migraciones | Solo existe `V1`; los tests H2 usan `create-drop` con Flyway apagado | La migración real solo se prueba contra MariaDB | Probar Flyway en Testcontainers y agregar `V2` cuando cambie el esquema |
-| Modelo | `payment_method` y `kind` se validan en Java, no con `CHECK`; el total no se verifica en SQL | Datos inconsistentes si se escribe fuera de la app | Endurecer con restricciones y pruebas de integridad |
+| Migraciones | Existen `V1` y `V2`; los tests de aplicación H2 usan `create-drop` con Flyway apagado | La migración real se prueba con Flyway en `SqlConstraintsTest` (H2) y en `MariaDbSmokeIT` (Testcontainers) | Mantener las migraciones inmutables y repetir la verificación SQL en cada cambio de esquema |
+| Modelo | `category`, `payment_method` y `kind` ahora tienen `CHECK` en `V2` (el resto de las reglas numéricas ya estaba en `V1`) | Datos fuera de dominio quedan rechazados por la base, no solo por Java | `SqlConstraintsTest` cubre los rechazos; revisar casos nuevos al agregar enums |
 | Escritorio y reloj | Envoltorio C# simple, dependiente de WebView2 y del paquete local; `Lot.isExpired()` usa `LocalDate.now()` en vez de `BusinessClock` | Sin actualización automática ni multiplataforma; difícil de testear con fecha fija | Documentar el empaquetado, evaluar firma/actualizador e inyectar el reloj |
 
-La hoja de ruta razonable es: (1) cerrar la base de pruebas de dominio y web, con cobertura y CI en Java 21; (2) mejorar la operación con Docker, healthchecks, respaldos y métricas; (3) paginar y filtrar consultas; (4) resolver el acoplamiento de formularios y el bloqueo grueso; (5) evaluar devoluciones parciales, facturación y otras funciones como producto nuevo, no como deuda oculta. El detalle de código está en `InventoryService.java`, `InventoryQueries.java`, `EmporioController.java`, `SecurityConfig.java` y `V1__inventario.sql`; las pruebas, en `verification/src/test/java/cl/emporio/`.
+La hoja de ruta razonable es: (1) cerrar la base de pruebas de dominio y web, con cobertura y CI en Java 21; (2) mejorar la operación con Docker, healthchecks, respaldos y métricas; (3) paginar y filtrar consultas (hecho para los listados y la bodega); (4) resolver el acoplamiento de formularios y el bloqueo grueso; (5) evaluar devoluciones parciales, facturación y otras funciones como producto nuevo, no como deuda oculta. El detalle de código está en `InventoryService.java`, `InventoryQueries.java`, `EmporioController.java`, `SecurityConfig.java`, `V1__inventario.sql` y `V2__constraints_y_indices.sql`; las pruebas, en `verification/src/test/java/cl/emporio/`.
