@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page(~{::main})}"><main id="contenido">
+ <div class="page-heading">
+  <div><span class="eyebrow">NÚMEROS CLAROS PARA DECIDIR</span><h1>Reporte ejecutivo</h1><p>Ventas del período, valorización del inventario, vencimientos y conciliación de cada lote con sus movimientos.</p></div>
+  <div class="actions"><a class="btn secondary" th:href="@{/reportes/ejecutivo/csv(desde=${reporte.desde()},hasta=${reporte.hasta()})}"><span aria-hidden="true">↓</span> Descargar CSV</a></div>
+ </div>
+
+ <section class="card">
+  <form class="filter-bar" th:action="@{/reportes/ejecutivo}" method="get" aria-label="Elegir el período del reporte">
+   <label class="sr-only" for="desde">Desde</label><input id="desde" name="desde" type="date" th:value="${reporte.desde()}" required>
+   <label class="sr-only" for="hasta">Hasta</label><input id="hasta" name="hasta" type="date" th:value="${reporte.hasta()}" required>
+   <button class="btn primary" type="submit">Ver período</button>
+   <a class="text-link" th:href="@{/reportes/ejecutivo}">Volver a los últimos 30 días</a>
+  </form>
+ </section>
+
+ <section class="metrics" aria-label="Resumen ejecutivo del período">
+  <div class="metric green"><span class="metric-label">Ventas del período</span><strong th:text="${reporte.ventas.cantidadVentas}">0</strong><small th:text="${'Del ' + format.date(reporte.desde()) + ' al ' + format.date(reporte.hasta())}">Período</small></div>
+  <div class="metric"><span class="metric-label">Ingreso total</span><strong th:text="${format.money(reporte.ventas.ingresoTotalClp())}">$0</strong><small th:text="${reporte.ventas.ingresoTotalCents() + ' centavos CLP'}">0 centavos CLP</small></div>
+  <div class="metric amber"><span class="metric-label">Inventario vendible</span><strong th:text="${format.money(reporte.inventario.valorVendibleClp())}">$0</strong><small th:text="${format.qty(reporte.inventario.unidadesVendibles) + ' unidades/kg disponibles'}">0 unidades/kg</small></div>
+  <div class="metric violet"><span class="metric-label">Conciliación de lotes</span><strong th:text="${reporte.conciliacion.consistente() ? 'Al día' : reporte.conciliacion.cantidadDiscrepancias() + ' diferencias'}">Al día</strong><small th:text="${reporte.conciliacion.lotesRevisados() + ' lotes revisados'}">0 lotes revisados</small></div>
+ </section>
+
+ <section class="card">
+  <div class="card-heading"><h2>Productos más vendidos</h2><span class="badge mint" th:text="${reporte.ventas.cantidadVentas + ' venta(s) válidas'}">0 ventas</span></div>
+  <div class="table-wrap" th:if="${not #lists.isEmpty(reporte.ventas.principales)}"><table class="table"><caption class="sr-only">Productos más vendidos en el período, ordenados por cantidad</caption><thead><tr><th scope="col">Producto</th><th scope="col">SKU</th><th scope="col" class="numeric">Cantidad vendida</th><th scope="col" class="numeric">Ingreso</th></tr></thead><tbody><tr th:each="p : ${reporte.ventas.principales}"><td><strong th:text="${p.nombre}">Producto</strong><small th:text="${p.unidad}">kg</small></td><td th:text="${p.sku}">SKU</td><td class="numeric" th:text="${format.qty(p.cantidad) + ' ' + p.unidad}">0</td><td class="numeric" th:text="${format.money(p.ingresoClp())}">$0</td></tr></tbody></table></div>
+  <div class="empty empty-state" th:if="${#lists.isEmpty(reporte.ventas.principales)}"><span aria-hidden="true">↗</span><h3>Sin ventas en el período</h3><p>Cuando registres ventas, aquí aparecerán los productos más vendidos y el ingreso total.</p><a class="btn secondary" th:href="@{/ventas/nueva}">Registrar una venta</a></div>
+  <div class="card-note">Solo se cuentan ventas no anuladas. El ingreso total se informa en pesos y en centavos de CLP.</div>
+ </section>
+
+ <div class="dashboard-grid">
+  <section class="card">
+   <div class="card-heading"><h2>Valorización por ubicación</h2><span class="badge neutral" th:text="${format.money(reporte.inventario.valorFisicoClp()) + ' físico'}">$0</span></div>
+   <div class="table-wrap" th:if="${not #lists.isEmpty(reporte.inventario.ubicaciones)}"><table class="table"><caption class="sr-only">Valor estimado del inventario por ubicación</caption><thead><tr><th scope="col">Ubicación</th><th scope="col" class="numeric">Lotes</th><th scope="col" class="numeric">Vendible</th><th scope="col" class="numeric">Valor vendible</th></tr></thead><tbody><tr th:each="u : ${reporte.inventario.ubicaciones}"><td><strong th:text="${u.ubicacion}">Ubicación</strong><small th:text="${u.productos + ' producto(s) · ' + format.qty(u.unidadesFisicas) + ' físicas'}">0</small></td><td class="numeric" th:text="${u.lotes}">0</td><td class="numeric" th:text="${format.qty(u.unidadesVendibles)}">0</td><td class="numeric" th:text="${format.money(u.valorVendibleClp())}">$0</td></tr></tbody></table></div>
+   <div class="empty empty-state" th:if="${#lists.isEmpty(reporte.inventario.ubicaciones)}"><span aria-hidden="true">▤</span><h3>Sin inventario registrado</h3><p>Registra una entrada de mercadería para valorizar las ubicaciones.</p><a class="btn secondary" th:href="@{/entradas/nueva}">Registrar entrada</a></div>
+   <div class="card-note">Valor estimado a costo de lote. “Vendible” excluye lotes retenidos o vencidos. El CSV incluye los centavos exactos.</div>
+  </section>
+
+  <section class="card">
+   <div class="card-heading"><h2>Conciliación lote vs movimientos</h2><span class="badge" th:classappend="${reporte.conciliacion.consistente()} ? 'mint' : 'red'" th:text="${reporte.conciliacion.consistente() ? 'Consistente' : 'Con diferencias'}">Consistente</span></div>
+   <div class="notice success alert alert--success" role="status" th:if="${reporte.conciliacion.consistente()}"><strong>Todo cuadrado.</strong> La suma de movimientos coincide con el stock de los <span th:text="${reporte.conciliacion.lotesRevisados()}">0</span> lotes revisados.</div>
+   <div class="table-wrap" th:unless="${reporte.conciliacion.consistente()}"><table class="table"><caption class="sr-only">Lotes cuya suma de movimientos no coincide con su stock</caption><thead><tr><th scope="col">Lote / producto</th><th scope="col">Ubicación</th><th scope="col" class="numeric">Stock</th><th scope="col" class="numeric">Movimientos</th><th scope="col" class="numeric">Diferencia</th></tr></thead><tbody><tr th:each="d : ${reporte.conciliacion.discrepancias}"><td><strong th:text="${d.producto}">Producto</strong><small th:text="${d.codigo}">Lote</small></td><td th:text="${d.ubicacion}">Ubicación</td><td class="numeric" th:text="${format.qty(d.cantidadLote)}">0</td><td class="numeric" th:text="${format.qty(d.sumaMovimientos)}">0</td><td class="numeric" th:text="${format.qty(d.diferencia)}">0</td></tr></tbody></table></div>
+   <div class="card-note">Invariante: suma firmada de movimientos = cantidad del lote. Una diferencia avisa de un ajuste manual, una carga externa o un error de datos.</div>
+  </section>
+ </div>
+
+ <section class="card" th:each="v : ${reporte.vencimientos}">
+  <div class="card-heading"><h2 th:text="${v.etiqueta}">Vencimientos</h2><span class="badge purple" th:text="${v.cantidadLotes() + ' lote(s)'}">0 lotes</span></div>
+  <div class="table-wrap" th:if="${not #lists.isEmpty(v.lotes)}"><table class="table"><caption class="sr-only">Lotes que vencen en esta ventana</caption><thead><tr><th scope="col">Producto / lote</th><th scope="col">Ubicación</th><th scope="col">Calidad</th><th scope="col" class="numeric">Cantidad</th><th scope="col">Vence</th></tr></thead><tbody><tr th:each="l : ${v.lotes}"><td><a class="product-name" th:href="@{/productos/{id}(id=${l.productoId})}" th:text="${l.producto}">Producto</a><small th:text="${l.codigo}">Lote</small></td><td th:text="${l.ubicacion}">Ubicación</td><td><span class="badge" th:classappend="${l.calidad == 'APTO'} ? 'mint' : 'yellow'" th:text="${l.calidad == 'APTO' ? 'Apto' : 'Retenido'}">Apto</span></td><td class="numeric" th:text="${format.qty(l.cantidad) + ' ' + l.unidad}">0</td><td th:text="${format.date(l.vence) + ' · ' + l.diasParaVencer + ' días'}">Fecha</td></tr></tbody></table></div>
+  <div class="empty empty-state" th:if="${#lists.isEmpty(v.lotes)}"><span aria-hidden="true">✓</span><h3>Sin lotes en esta ventana</h3><p>No hay mercadería que venza en este rango de días.</p></div>
+ </section>
+</main></html>

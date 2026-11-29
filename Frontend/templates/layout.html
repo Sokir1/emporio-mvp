@@ -40,6 +40,7 @@
       <a th:href="@{/ubicaciones}" th:classappend="${#strings.startsWith(currentPath,'/ubicaciones')} ? 'active'" th:attr="aria-current=${#strings.startsWith(currentPath,'/ubicaciones')} ? 'page' : null">Lugares de almacenamiento</a>
       <a th:href="@{/proveedores}" th:classappend="${#strings.startsWith(currentPath,'/proveedores')} ? 'active'" th:attr="aria-current=${#strings.startsWith(currentPath,'/proveedores')} ? 'page' : null">Proveedores</a>
       <a th:href="@{/usuarios}" th:classappend="${currentPath == '/usuarios'} ? 'active'" th:attr="aria-current=${currentPath == '/usuarios'} ? 'page' : null">Personal</a>
+      <a th:href="@{/reportes/ejecutivo}" th:classappend="${#strings.startsWith(currentPath,'/reportes/ejecutivo')} ? 'active'" th:attr="aria-current=${#strings.startsWith(currentPath,'/reportes/ejecutivo')} ? 'page' : null">Reporte ejecutivo</a>
     </nav>
     </details>
     <div class="sidebar-bottom"><div class="avatar" aria-hidden="true" th:text="${#strings.isEmpty(userDisplay) ? '?' : #strings.substring(userDisplay,0,1)}">A</div><div><strong th:text="${userDisplay}">Administración</strong><small sec:authorize="hasRole('ADMIN')">Administrador</small><small sec:authorize="hasRole('VENTAS')">Ventas</small></div><form th:action="@{/logout}" method="post" data-no-validate data-no-loading><button class="logout" type="submit" aria-label="Cerrar sesión" title="Cerrar sesión">↪</button></form></div>
