@@ -1,0 +1,49 @@
+name: Release
+
+# Publica un release de GitHub cuando se empuja un tag v*.
+# El jar lo construye Backend/pom.xml: Backend/target/emporio-1.0.0.jar.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Publicar release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Configurar Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Construir el jar
+        run: ./mvnw -B -ntp -f Backend/pom.xml package
+
+      - name: Comprobar el jar
+        run: test -f Backend/target/emporio-1.0.0.jar
+
+      - name: Crear release con notas autogeneradas
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            Backend/target/emporio-1.0.0.jar \
+            --title "Emporio $GITHUB_REF_NAME" \
+            --generate-notes \
+            --verify-tag

@@ -1,0 +1,58 @@
+version: 2
+
+# Actualizaciones semanales de dependencias. El repositorio no tiene un pom
+# agregador en la raíz: Maven se actualiza en Backend y verification.
+updates:
+  - package-ecosystem: maven
+    directory: /Backend
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: America/Santiago
+    open-pull-requests-limit: 5
+    groups:
+      maven-backend-parches:
+        patterns:
+          - '*'
+        update-types:
+          - patch
+    commit-message:
+      prefix: build
+      include: scope
+
+  - package-ecosystem: maven
+    directory: /verification
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: America/Santiago
+    open-pull-requests-limit: 5
+    groups:
+      maven-verification-parches:
+        patterns:
+          - '*'
+        update-types:
+          - patch
+    commit-message:
+      prefix: build
+      include: scope
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: America/Santiago
+    open-pull-requests-limit: 5
+    groups:
+      acciones-parches:
+        patterns:
+          - '*'
+        update-types:
+          - patch
+    commit-message:
+      prefix: ci
+      include: scope
