@@ -15,6 +15,7 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.ModelAndView;
 
 /**
@@ -40,6 +41,25 @@ public class ErrorLoggingAdvice {
     public ErrorLoggingAdvice(BusinessClock reloj, WebAdvice webAdvice) {
         this.reloj = reloj;
         this.webAdvice = webAdvice;
+    }
+
+    /**
+     * Un parámetro de ruta o query con el tipo equivocado (por ejemplo
+     * {@code /productos/no-es-un-numero}) es un error del cliente: 400, no 500.
+     * Se declara explícito porque el envoltorio de la conversión no siempre
+     * implementa {@link ErrorResponse}.
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ModelAndView parametroInvalido(MethodArgumentTypeMismatchException ex, HttpServletRequest request) {
+        registrar(request, HttpStatus.BAD_REQUEST.value(), ex, false);
+        ModelAndView vista = new ModelAndView("error");
+        vista.setStatus(HttpStatus.BAD_REQUEST);
+        vista.addObject("currentPath", request.getRequestURI());
+        vista.addObject("today", reloj.today());
+        vista.addObject("format", new WebAdvice.DisplayFormat());
+        String nombre = request.getUserPrincipal() == null ? "" : request.getUserPrincipal().getName();
+        vista.addObject("userDisplay", nombre);
+        return vista;
     }
 
     @ExceptionHandler(Exception.class)
@@ -68,10 +88,9 @@ public class ErrorLoggingAdvice {
 
         ModelAndView vista = new ModelAndView("error");
         vista.setStatus(estado);
-        vista.addObject("title", codigo >= 500 ? "Error interno" : "Revisar operación");
-        vista.addObject("message", codigo == HttpStatus.NOT_FOUND.value()
-                ? "No encontramos la página o el registro solicitado."
-                : "No pudimos completar la operación. Vuelve a intentarlo en unos segundos.");
+        // La plantilla ya trae el texto amable por defecto ("No pudimos completar la
+        // acción." + "Vuelve a intentarlo o revisa que la dirección sea correcta."),
+        // así que no se sobreescribe: evita mensajes distintos para el mismo estado.
         vista.addObject("currentPath", request.getRequestURI());
         vista.addObject("today", reloj.today());
         vista.addObject("format", new WebAdvice.DisplayFormat());

@@ -16,8 +16,12 @@
     <java.version>21</java.version>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <test.profile>test</test.profile>
-    <!-- Vacío por defecto: la integración se pide con -Dgroups=mariadb-it. -->
+    <!-- Vacío por defecto: la integración se pide con -Dgroups=mariadb-it.
+         excludedGroups es property para que `-DexcludedGroups=` pueda habilitar
+         los tests etiquetados mariadb-it. -->
     <groups></groups>
+    <excludedGroups>mariadb-it</excludedGroups>
+    <testcontainers.version>1.21.4</testcontainers.version>
     <jacoco.version>0.8.16</jacoco.version>
   </properties>
   <dependencies>
@@ -140,8 +144,9 @@
         <artifactId>maven-surefire-plugin</artifactId>
         <version>3.5.4</version>
         <configuration>
-          <!-- Los tests de integración con MariaDB/Testcontainers quedan fuera del build rápido. -->
-          <excludedGroups>mariadb-it</excludedGroups>
+          <!-- Los tests de integración con MariaDB/Testcontainers quedan fuera del build rápido.
+               Ambas son properties: `-Dgroups=mariadb-it -DexcludedGroups=` los habilita. -->
+          <excludedGroups>${excludedGroups}</excludedGroups>
           <groups>${groups}</groups>
           <systemPropertyVariables>
             <spring.profiles.active>${test.profile}</spring.profiles.active>
