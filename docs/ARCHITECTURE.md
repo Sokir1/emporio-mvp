@@ -1,23 +1,27 @@
 # Arquitectura de Emporio
 
-Emporio es un sistema de ventas, inventario y bodega para el Emporio Frutos Secos y Quesos / Comercializadora Ángel, en Ovalle. Este documento describe los actores, los contenedores, el modelo de datos, los flujos críticos y las reglas de dependencia del código. Se escribió contrastando `Backend/src/main/java`, la migración `V1__inventario.sql` y las plantillas de `Frontend`; las decisiones se registran en [`docs/adr/`](adr/) y el diccionario de columnas en [`docs/MODELO-DE-DATOS.md`](MODELO-DE-DATOS.md).
+Emporio es un sistema de ventas, inventario y bodega para el Emporio Frutos Secos y Quesos / Comercializadora Ángel, en Ovalle. Este documento describe los actores, los contenedores, el modelo de datos, los flujos críticos y las reglas de dependencia del código. Se escribió contrastando `Backend/src/main/java`, las migraciones `V1__inventario.sql` y `V2__indices_y_paginacion.sql`, las plantillas de `Frontend` y el stack de `docker/observability`; las decisiones se registran en [`docs/adr/`](adr/) y el diccionario de columnas en [`docs/MODELO-DE-DATOS.md`](MODELO-DE-DATOS.md).
 
 ## 1. Contexto y actores
 
-El sistema atiende un negocio con dos perfiles. La administración mantiene el catálogo y la bodega; ventas consulta existencias y registra ventas. No hay integración con sistemas externos: la única dependencia de datos es MariaDB y la exportación CSV se genera desde la propia aplicación.
+El sistema atiende un negocio con dos perfiles. La administración mantiene el catálogo y la bodega; ventas consulta existencias y registra ventas. No hay integración con sistemas externos de terceros: la única dependencia de datos es MariaDB, y la API, los reportes CSV y las métricas se generan desde la propia aplicación. Un cliente HTTP puede operar sobre `/api/v1` con los mismos roles y la misma sesión que la web.
 
 ```mermaid
 flowchart LR
     Admin([Administración]) --> Emporio[Sistema Emporio]
     Ventas([Ventas]) --> Emporio
+    Api([Cliente de la API REST]) --> Emporio
     Emporio --> DB[(MariaDB)]
-    Emporio --> CSV[Reporte CSV]
+    Emporio --> CSV[Reporte ejecutivo CSV]
+    Emporio --> Swagger[OpenAPI / Swagger UI]
+    Prometheus[Prometheus] -.->|scrape ADMIN| Emporio
 ```
 
 | Actor | Rol | Qué puede hacer |
 | --- | --- | --- |
-| Administración | `ADMIN` | Catálogo, entradas, traslados, ajustes, calidad, ubicaciones, proveedores, usuarios y anulación de ventas. También vende y consulta |
+| Administración | `ADMIN` | Catálogo, entradas, traslados, ajustes, calidad, ubicaciones, proveedores, usuarios y anulación de ventas. También vende, consulta, descarga reportes y concilia stock |
 | Ventas | `VENTAS` | Consultar resumen, productos, bodega, alertas e historial; registrar ventas; cambiar su propia contraseña |
+| Integración | `ADMIN` / `VENTAS` con sesión | Consultar catálogo, alertas, ventas y movimientos por `/api/v1`, registrar ventas y leer el contrato OpenAPI; la conciliación queda en `ADMIN` |
 
 El primer administrador se crea al arrancar (`Bootstrap`) solo si la tabla `app_users` está vacía y existe `ADMIN_PASSWORD`. El resto de las cuentas las crea la administración desde `/usuarios`. El reloj de negocio (`BusinessClock`) fija la zona `America/Santiago`, de modo que “hoy” y la fecha de las ventas no dependen de la zona del servidor.
 
@@ -27,27 +31,39 @@ El primer administrador se crea al arrancar (`Bootstrap`) solo si la tabla `app_
 flowchart LR
     Browser[Navegador] --> Security[Spring Security]
     Desktop[Emporio.exe<br/>WebView2] --> Security
+    HttpClient[Cliente HTTP] --> Security
     Security --> MVC[EmporioController]
-    MVC --> Views[16 plantillas Thymeleaf]
+    Security --> Api[ApiInventoryController]
+    Security --> Reports[ReportesController]
+    Security --> Actuator[Actuator]
+    MVC --> Views[18 plantillas Thymeleaf]
     MVC --> Service[InventoryService]
     MVC --> Queries[InventoryQueries]
-    MVC -.->|lecturas directas| Repos[Repositorios JPA]
+    Api --> Service
+    Api --> Queries
+    Reports --> Service
+    Api -.->|lecturas directas| Repos[Repositorios JPA]
+    MVC -.->|lecturas directas| Repos
     Service --> Repos
     Queries --> Repos
     Repos -->|Hibernate valida| DB[(MariaDB 11.x)]
-    Flyway[Flyway] -->|V1__inventario.sql| DB
+    Flyway[Flyway] -->|V1 + V2| DB
+    Prometheus[Prometheus<br/>perfil observability] -.->|/actuator/prometheus| Actuator
 ```
 
 | Contenedor | Tecnología | Responsabilidad |
 | --- | --- | --- |
 | Web | Spring MVC + Thymeleaf | Renderiza el HTML en el servidor; cada formulario es un `POST` con CSRF; el éxito redirige y los errores de validación vuelven a la vista |
+| API REST | Spring MVC en `cl.emporio.api` | Fachada JSON de `/api/v1` con DTOs, paginación, errores RFC 7807 y contrato OpenAPI |
+| Reportes | `ReportesController` + `ReportesService` | Reporte ejecutivo HTML y CSV, valorización y conciliación, solo `ADMIN` |
+| Observabilidad | Actuator + Micrometer + Prometheus/Grafana | Health, métricas HTTP/JVM/negocio, dashboard versionado y logs con `requestId` |
 | Escritorio | C# WinForms + WebView2 | Abre la misma web en una ventana, inicia el backend local y ofrece respaldo y apagado |
-| Servicios | Spring `@Service` | `InventoryService` concentra las escrituras de stock; `InventoryQueries` arma las vistas de lectura |
+| Servicios | Spring `@Service` | `InventoryService` concentra las escrituras de stock; `InventoryQueries` arma las vistas de lectura y `ReportesService` los informes |
 | Persistencia | Spring Data JPA + Hibernate | Repositorios, entidades y bloqueo pesimista; `open-in-view=false` |
 | Base de datos | MariaDB | Estado durable; el esquema lo crea y versiona Flyway |
-| Migraciones | Flyway | Aplica `V1__inventario.sql` al arrancar; Hibernate solo valida |
+| Migraciones | Flyway | Aplica `V1__inventario.sql` y `V2__indices_y_paginacion.sql` al arrancar; Hibernate solo valida |
 
-No hay una API REST pública ni una SPA. El escritorio no reimplementa pantallas: el paquete Windows incluye Java y MariaDB locales y el lanzador `Escritorio/Emporio.ps1` arranca el backend en `127.0.0.1`. El módulo `verification` es infraestructura de pruebas y Docker Compose es una vía de despliegue local; ninguno forma parte del runtime web.
+No hay una SPA: la web es server-side y la API es una segunda fachada, no una lógica paralela. Ambas capas de entrada dependen de los mismos servicios. El escritorio no reimplementa pantallas: el paquete Windows incluye Java y MariaDB locales y el lanzador `Escritorio/Emporio.ps1` arranca el backend en `127.0.0.1`. El módulo `verification` es infraestructura de pruebas y Docker Compose (con el perfil `observability`) es una vía de despliegue local; ninguno forma parte del runtime web.
 
 ## 3. Modelo de datos
 
@@ -237,11 +253,41 @@ sequenceDiagram
 
 La autenticación es por formulario y sesión del servidor, no por JWT. `SecurityConfig` define `BCryptPasswordEncoder`, el `UserDetailsService` que lee `app_users`, la página de login y el logout. El usuario deshabilitado (`enabled = false`) no puede entrar. El cambio de contraseña desde `/mi-cuenta` invalida la sesión y obliga a un login nuevo. La CSP permite scripts, estilos e imágenes del propio origen y prohíbe el embebido en frames.
 
+### 4.5 API REST versionada
+
+```mermaid
+sequenceDiagram
+    actor C as Cliente HTTP
+    participant S as Spring Security
+    participant A as ApiInventoryController
+    participant Q as InventoryQueries
+    participant V as InventoryService
+    C->>S: GET /api/v1/products con sesión
+    S->>A: petición autorizada
+    A->>Q: productos(page, size, filtros)
+    Q-->>A: página, totales y stock calculado
+    A-->>C: 200 application/json
+    C->>S: POST /api/v1/sales con X-XSRF-TOKEN
+    S->>A: sesión y CSRF válidos
+    A->>V: sell(SellCommand)
+    V-->>A: Sale persistida
+    A-->>C: 201 con el resumen de la venta
+```
+
+La API no reimplementa las reglas: convierte el JSON a `SaleLineInput`/`SellCommand` y delega en `InventoryService`, y lee con `InventoryQueries`. `ApiExceptionHandler` traduce los errores de dominio a RFC 7807 (`application/problem+json`) con 400 de validación, 404, 409, 422 y 403; un cliente sin sesión recibe 401 JSON en lugar de una redirección al login (`ApiAuthenticationEntryPoint`). El contrato se publica con springdoc en `/v3/api-docs` y Swagger UI en `/swagger-ui.html`, ambas con sesión y CSP propia para los estilos de Swagger.
+
+### 4.6 Reporte ejecutivo y observabilidad
+
+`ReportesController` expone `GET /reportes/ejecutivo` y `GET /reportes/ejecutivo/csv`, solo para `ADMIN`. `ReportesService` lee ventas, líneas, lotes y movimientos y devuelve records inmutables (sin entidades JPA perezosas): resumen de ventas e ingreso del período —30 días por defecto—, ranking de productos, valorización por ubicación separando stock vendible de físico, vencimientos en ventanas de 0–7/8–15/16–30 días y conciliación lote vs movimientos. La exportación usa `;`, CRLF y neutraliza celdas que empiezan con `=`, `+`, `-` o `@` para que una planilla no las ejecute como fórmula.
+
+Actuator publica `health`, `info`, `metrics` y `prometheus` bajo `/actuator`. `health` (y sus probes) es público y sin detalles; el resto exige `ADMIN` por HTTP Basic en una cadena aparte (`ActuatorSecurityConfig`). Micrometer exporta métricas HTTP (con histograma para p95), JVM y de negocio; Prometheus hace scrape cada 15 s con credenciales montadas por Docker Compose y Grafana consume el dashboard `emporio-inventario` versionado en `docker/observability`. Los logs incluyen `requestId` y usuario en el MDC. El detalle está en [`OBSERVABILIDAD.md`](OBSERVABILIDAD.md).
+
 ## 5. Capas y reglas de dependencia
 
 | Capa | Responsabilidad | Regla |
 | --- | --- | --- |
 | `controller` | Rutas MVC, binding de formularios, mensajes flash, códigos HTTP | No implementa reglas de stock; delega escrituras en el servicio |
+| `api` | Rutas `/api/v1`, DTOs JSON, RFC 7807 y OpenAPI | Fachada del servicio: no escribe stock ni depende de los formularios MVC |
 | `service` | Validaciones de dominio, transacciones, bloqueos, auditoría y consultas de lectura | `InventoryService` es el único punto de escritura de stock |
 | `repository` | Consultas Spring Data y bloqueo pesimista | Sin lógica de negocio |
 | `model` | Entidades JPA y `Lot.isExpired(LocalDate)` | Sin dependencias de Spring MVC; recibe la fecha del `BusinessClock` |
@@ -252,7 +298,7 @@ La autenticación es por formulario y sesión del servidor, no por JWT. `Securit
 
 Los vencimientos no leen el reloj del sistema. `Lot.isExpired(LocalDate today)` recibe la fecha de `BusinessClock`, que es la única fuente de "hoy" y "ahora" para stock, alertas y auditoría. Un lote que vence hoy sigue siendo vendible (la comparación es estrictamente anterior); las plantillas reciben `today` como atributo de modelo y llaman al método con esa fecha.
 
-Hay una desviación consciente de la separación estricta: `EmporioController` inyecta repositorios para lecturas de detalle y catálogos, en lugar de pasar todo por un servicio. Es una simplificación aceptable mientras las lecturas sean simples. Las reglas de dependencia se verifican con ArchUnit en `ArchitectureRulesTest`: `service` no depende de `controller` ni `web`; `model` no depende de `controller`, `web`, `service` ni `repository`; y `repository` no depende de `controller` ni `service`.
+Hay una desviación consciente de la separación estricta: `EmporioController` inyecta repositorios para lecturas de detalle y catálogos, en lugar de pasar todo por un servicio. Es una simplificación aceptable mientras las lecturas sean simples. Las reglas de dependencia se verifican con ArchUnit en `ArchitectureRulesTest`: `service`, `model` y `repository` no dependen de `controller`, `web` ni `api`; `model` tampoco de `service` ni `repository`; y `api` no depende de `controller` ni `web`. El test se ejecuta sobre todo `cl.emporio`, por lo que una nueva clase de `ReportesService`, `ReportesController` o del paquete `api` entra en las reglas sin configuración extra.
 
 `WebAdvice` traduce `BusinessException` a `422` con la plantilla `error`, `DataIntegrityViolationException` a `409` y los recursos inexistentes a `404` mediante `ResponseStatusException`. `open-in-view=false` obliga a resolver las asociaciones dentro de la transacción y evita consultas implícitas al renderizar.
 
@@ -292,9 +338,9 @@ El historial es de solo lectura: no hay endpoints para editar o borrar movimient
 
 La autenticación es por formulario con contraseña BCrypt (10 a 72 bytes; 12 como mínimo para el administrador inicial), sesión de 30 minutos, cookie `HttpOnly` y `SameSite=Lax`. CSRF está activo por defecto en Spring Security y lo usan todos los formularios; la venta agrega además un token de un solo uso en la sesión para evitar el doble envío. La CSP permite scripts, estilos e imágenes del propio origen y prohíbe el embebido en frames.
 
-- **Público:** `/login`, `/assets/**`, `/error`.
-- **Autenticado:** `/`, `/productos`, `/bodega`, `/alertas`, `/movimientos`, `/ventas`, `/mi-cuenta/clave`.
-- **Solo `ADMIN`:** alta, edición y archivado de productos, `/entradas/**`, `/bodega/trasladar`, `/bodega/ajustar`, `/bodega/calidad`, `/ubicaciones/**`, `/proveedores/**`, `/usuarios/**` y `/ventas/*/anular`.
+- **Público:** `/login`, `/assets/**`, `/error`, `/favicon.ico`; en actuator, `health` y sus probes (solo `status`, sin detalles).
+- **Autenticado:** `/`, `/productos`, `/bodega`, `/alertas`, `/movimientos`, `/ventas`, `/mi-cuenta/clave`, `/api/v1/**` (salvo conciliación), la documentación `/v3/api-docs` y `/swagger-ui/**`.
+- **Solo `ADMIN`:** alta, edición y archivado de productos, `/entradas/**`, `/bodega/trasladar`, `/bodega/ajustar`, `/bodega/calidad`, `/ubicaciones/**`, `/proveedores/**`, `/usuarios/**`, `/ventas/*/anular`, `/reportes/**` (inventario, ejecutivo y CSV), `/api/v1/reconciliation` y `info`/`metrics`/`prometheus` de actuator por HTTP Basic.
 
 Por defecto el servidor escucha en `127.0.0.1:8080`; no publica TLS. Para producción se espera un proxy inverso que termine HTTPS (ver [despliegue](DESPLIEGUE.md)). Hay bloqueo temporal por intentos fallidos (5 en 15 minutos, configurable) y auditoría de seguridad en el logger `AUDIT`; no hay MFA ni recuperación de contraseña por correo: la administración crea usuarios y cada persona cambia su clave desde “Mi cuenta”. El detalle está en [SEGURIDAD.md](SEGURIDAD.md).
 
@@ -313,13 +359,17 @@ Por defecto el servidor escucha en `127.0.0.1:8080`; no publica TLS. Para produc
 
 | Área | Deuda actual | Impacto | Próximo paso |
 | --- | --- | --- | --- |
-| Paginación | `queries.stock()` carga todos los productos y lotes; las listas usan `findTop100/200` y el historial de producto se corta en 100 | Memoria y latencia crecen con el histórico | Paginar en SQL y filtrar en la base, no en memoria |
+| Paginación | `InventoryQueries` pagina y filtra en SQL para `/api/v1`; las pantallas web conservan `findTop100/200` y el historial de producto se corta en 100 | Las vistas web cargan de más cuando el histórico crece | Reutilizar la paginación SQL en las pantallas |
+| API y documentación | Resuelto: `/api/v1` con paginación, RFC 7807, OpenAPI/Swagger y auditoría de autorización por ruta | — | Mantener el contrato y la tabla de `AutorizacionTest` al agregar endpoints |
+| Reportes | Resuelto: reporte ejecutivo con valorización, vencimientos y CSV neutralizado contra fórmulas | — | Validar las fórmulas del reporte con el negocio |
 | Operación y calidad | Resuelto: Prometheus/Grafana con perfil `observability`, dashboards versionados, logs correlacionados por `requestId`, umbral JaCoCo (87 % líneas / 83 % instrucciones) y SpotBugs con `failOnError=true` | — | Mantener el dashboard y los umbrales al agregar métricas o pruebas; ver [OBSERVABILIDAD.md](OBSERVABILIDAD.md) |
 | Bloqueo | El lock es por producto y sin timeout ni reintento | Serializa ventas de ubicaciones distintas; una transacción lenta bloquea | Medir contención y evaluar locks por lote o reintentos |
-| Migraciones | Solo existe `V1`; los tests H2 usan `create-drop` con Flyway apagado | La migración real solo se prueba contra MariaDB | Probar Flyway en Testcontainers y agregar `V2` cuando cambie el esquema |
+| Migraciones | `V1` crea el esquema y `V2` agrega índices; los tests H2 usan `create-drop` con Flyway apagado | La ruta Flyway solo se prueba contra MariaDB real en las pruebas `mariadb-it` | Aplicar cada migración nueva en `MariaDbFullFlowIT` y mantener `ddl-auto=validate` |
 | Modelo | `payment_method` y `kind` se validan en Java, no con `CHECK`; el total no se verifica en SQL | Datos inconsistentes si se escribe fuera de la app | Endurecer con restricciones y pruebas de integridad |
 | Escritorio | Envoltorio C# simple, dependiente de WebView2 y del paquete local | Sin actualización automática ni multiplataforma | Documentar el empaquetado, evaluar firma y actualizador |
 
 El acoplamiento de `InventoryService` con los formularios y el uso de `LocalDate.now()` en `Lot` quedaron resueltos: los comandos viven en `cl.emporio.service.command`, las plantillas reciben `today` y la suite incluye pruebas con `BusinessClock` de fecha fija y reglas ArchUnit que impiden retrocesos.
 
-La hoja de ruta razonable es: (1) cerrar la base de pruebas de dominio y web, con cobertura y CI en Java 21; (2) mejorar la operación con Docker, healthchecks, respaldos y métricas; (3) paginar y filtrar consultas; (4) reducir el bloqueo grueso por producto y evaluar locks por lote o reintentos; (5) evaluar devoluciones parciales, facturación y otras funciones como producto nuevo, no como deuda oculta. El detalle de código está en `InventoryService.java`, `InventoryQueries.java`, `EmporioController.java`, `SecurityConfig.java` y `V1__inventario.sql`; las pruebas, en `verification/src/test/java/cl/emporio/`.
+Las capacidades de la etapa 1 —API REST, reporte ejecutivo, observabilidad y pruebas de integración— quedaron integradas: la suite rápida corre con H2, `ArchitectureRulesTest` cubre todas las capas (incluida `api` y los reportes), JaCoCo exige 87 %/83 % y SpotBugs debe quedar en cero. `MariaDbSmokeIT` y `MariaDbFullFlowIT` fijan el comportamiento sobre MariaDB 11.4 real con Testcontainers y el job de CI los ejecuta juntos con `-Dgroups=mariadb-it -DexcludedGroups=`.
+
+La hoja de ruta razonable es: (1) reutilizar la paginación SQL en las pantallas; (2) reducir el bloqueo grueso por producto y evaluar locks por lote o reintentos; (3) endurecer el modelo con restricciones; (4) evaluar devoluciones parciales, facturación y otras funciones como producto nuevo, no como deuda oculta; y (5) mantener el dashboard y los umbrales al agregar métricas o pruebas. El detalle de código está en `InventoryService.java`, `InventoryQueries.java`, `EmporioController.java`, `ApiInventoryController.java`, `ReportesService.java`, `SecurityConfig.java` y las migraciones `V1`/`V2`; las pruebas, en `verification/src/test/java/cl/emporio/`.

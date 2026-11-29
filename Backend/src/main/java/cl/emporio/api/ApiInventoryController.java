@@ -9,6 +9,8 @@ import cl.emporio.repository.ProductRepository;
 import cl.emporio.service.BusinessClock;
 import cl.emporio.service.InventoryQueries;
 import cl.emporio.service.InventoryService;
+import cl.emporio.service.command.SaleLineInput;
+import cl.emporio.service.command.SellCommand;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -127,10 +129,11 @@ public class ApiInventoryController {
     @PostMapping("/sales")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiDtos.SaleSummary sale(@Valid @RequestBody ApiDtos.SaleRequest peticion, Authentication autenticacion) {
-        List<InventoryService.SaleItem> items = peticion.items().stream()
-            .map(item -> new InventoryService.SaleItem(item.productId(), item.quantity()))
+        List<SaleLineInput> items = peticion.items().stream()
+            .map(item -> new SaleLineInput(item.productId(), item.quantity()))
             .toList();
-        Sale venta = inventory.sell(peticion.locationId(), items, peticion.paymentMethod(), actor(autenticacion));
+        Sale venta = inventory.sell(
+            new SellCommand(peticion.locationId(), items, peticion.paymentMethod(), actor(autenticacion)));
         return venta(venta);
     }
 

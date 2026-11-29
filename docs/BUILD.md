@@ -41,14 +41,15 @@ java -jar Backend/target/emporio-1.0.0.jar
 
 Usa el perfil `test` (`verification/src/test/resources/application-test.properties`) con H2 en
 memoria. Los tests etiquetados `mariadb-it` quedan excluidos por defecto: el build rápido no
-levanta contenedores ni necesita el daemon de Docker encendido (se ejecutan 99 pruebas).
+levanta contenedores ni necesita el daemon de Docker encendido. El `verify` exige además el
+umbral JaCoCo y deja el reporte en `verification/target/site/jacoco/`.
 
 ## Pruebas de integración con MariaDB (Testcontainers)
 
-La prueba `MariaDbSmokeIT` arranca un contenedor `mariadb:11.4` con Testcontainers, apunta
-Spring Boot a esa base mediante `@DynamicPropertySource` y deja que Flyway aplique las
-migraciones reales de `Backend/src/main/resources/db/migration`. No hace falta una base
-externa, credenciales ni variables de entorno.
+Las pruebas `MariaDbSmokeIT` y `MariaDbFullFlowIT` arrancan un contenedor `mariadb:11.4` con
+Testcontainers, apuntan Spring Boot a esa base mediante `@DynamicPropertySource` y dejan que
+Flyway aplique las migraciones reales de `Backend/src/main/resources/db/migration`. No hace falta
+una base externa, credenciales ni variables de entorno.
 
 ### Requisitos
 
@@ -81,17 +82,19 @@ Salida esperada (recortada):
 [INFO] Creating container for image: mariadb:11.4
 [INFO] Flyway ... Successfully applied 2 migrations to schema `emporio_it`, now at version v2
 [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- in Humo de MariaDB real (Testcontainers)
+[INFO] Running Flujo completo sobre MariaDB 11.4 real (Testcontainers)
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0 -- in Flujo completo sobre MariaDB 11.4 real (Testcontainers)
 [INFO] BUILD SUCCESS
 ```
 
-`Tests run: 1` es esperado: hoy hay una sola clase de integración. Para ver la imagen
-descargarse antes del test, opcionalmente:
+`Tests run: 5` en total es esperado: una prueba de humo y cuatro del flujo completo. Para ver la
+imagen descargarse antes del test, opcionalmente:
 
 ```powershell
 docker pull mariadb:11.4
 ```
 
-### Qué cubre la prueba
+### Qué cubre cada prueba
 
 `MariaDbSmokeIT` (paquete `cl.emporio.web`) verifica sobre MariaDB 11.4 real:
 
@@ -101,6 +104,18 @@ docker pull mariadb:11.4
 3. Que una venta de 0.250 kg calcule un total de $250, descuente el lote a 9.750 kg y escriba
    una línea de venta y un movimiento `VENTA`.
 4. Que los datos queden consultables con SQL directo (`JdbcTemplate`) en la misma base.
+
+`MariaDbFullFlowIT` amplía la cobertura sobre el motor real:
+
+1. Flyway crea el esquema desde `V1`/`V2` y Hibernate arranca con `ddl-auto=validate` contra
+   MariaDB 11.4, sin `create-drop`.
+2. FEFO multi-lote: consume primero el lote que vence antes, deja al final el lote sin
+   vencimiento y revierte por completo una venta sin stock (sin venta, líneas ni movimientos a
+   medias).
+3. Bloqueo pesimista real: 8 hilos venden los mismos productos en orden invertido; exactamente
+   3 ventas caben en el stock y las demás revierten sin deadlocks ni cantidades negativas.
+4. `cancelSale` restituye cada tramo al lote original, marca la venta una sola vez y mantiene
+   `sum(movements.quantity) == lots.quantity`.
 
 ### En CI
 
@@ -128,15 +143,21 @@ El reporte HTML queda en `verification/target/site/jacoco/index.html` y los dato
 `verification/target/jacoco.exec`. La cobertura se mide sobre las fuentes reales del `Backend`
 porque `verification` las compila directamente.
 
+`verify` ejecuta `jacoco:check` con una regla de **bundle**: 87 % de líneas y 83 % de
+instrucciones como mínimo. Son los valores verificados de la suite actual redondeados hacia
+abajo; una regresión real de cobertura rompe el build.
+
 ## Análisis estático (SpotBugs)
 
 ```powershell
-.\mvnw.cmd -B -ntp -f Backend/pom.xml verify
+.\mvnw.cmd -B -ntp -f Backend/pom.xml clean verify
 ```
 
 SpotBugs corre en la fase `verify` con `effort=Max` y `threshold=Medium`; el reporte XML queda en
-`Backend/target/spotbugsXml.xml`. Está configurado como informativo: no corta el build
-(`failOnError=false`), aunque el análisis sí reporta los hallazgos en la consola.
+`Backend/target/spotbugsXml.xml`. Está configurado con `failOnError=true`: el análisis debe
+quedar en **0 bugs** y cualquier hallazgo nuevo rompe el build. `Backend/spotbugs-exclude.xml`
+solo documenta falsos positivos justificados (el `EntityManager` inyectado en servicios
+`@Transactional` y las listas de los DTO, que se copian a vistas inmutables).
 
 ## Versiones
 

@@ -10,6 +10,8 @@
 
 Sistema de ventas e inventario para el **Emporio Frutos Secos y Quesos / Comercializadora Ángel** (Ovalle, Chile). Registra ventas, descuenta existencias por lote con FEFO, controla vencimientos, retenciones y traslados, y deja trazabilidad de cada cambio de stock. La interfaz web está hecha con Thymeleaf; una aplicación Windows con WebView2 muestra esa misma web y administra el arranque local.
 
+Además de las pantallas, la aplicación expone una **API REST versionada** (`/api/v1`) documentada con OpenAPI/Swagger, un **reporte ejecutivo** con exportación CSV (`/reportes/ejecutivo`) y un **stack opcional de observabilidad** (Prometheus + Grafana con dashboard versionado). El build corre SpotBugs, reglas de arquitectura con ArchUnit y un umbral de cobertura JaCoCo: la calidad no depende de revisar el log.
+
 ## Capturas
 
 | Catálogo | Venta |
@@ -47,11 +49,14 @@ flowchart LR
     subgraph App["Aplicación Spring Boot"]
         Security[Spring Security<br/>form login y roles]
         MVC[EmporioController<br/>Spring MVC]
-        Views[Plantillas Thymeleaf]
+        Api[ApiInventoryController<br/>API REST /api/v1]
+        Reports[ReportesController<br/>reporte ejecutivo]
+        Views[18 plantillas Thymeleaf]
         Service[InventoryService<br/>escritura transaccional]
         Queries[InventoryQueries<br/>lecturas]
         Repos[Spring Data JPA]
         Flyway[Flyway]
+        Actuator[Actuator + Micrometer<br/>/actuator]
     end
 
     DB[(MariaDB 11.x)]
@@ -59,17 +64,48 @@ flowchart LR
     Browser -->|HTTP| Security
     Desktop -->|HTTP 127.0.0.1| Security
     Security --> MVC
+    Security --> Api
+    Security --> Reports
+    Security --> Actuator
     MVC --> Views
     MVC --> Service
     MVC --> Queries
+    Api --> Service
+    Api --> Queries
+    Reports --> Service
     MVC -.->|lecturas directas| Repos
     Service --> Repos
     Queries --> Repos
     Repos --> DB
     Flyway -->|crea y versiona el esquema| DB
+    Prometheus[Prometheus/Grafana<br/>perfil observability] -.->|scrape ADMIN| Actuator
 ```
 
-Thymeleaf renderiza en el servidor: los formularios son `POST` con CSRF y la respuesta es una redirección. No hay una API REST separada. La aplicación de escritorio no reimplementa la interfaz: abre la misma web en WebView2 contra el backend local. Flyway crea el esquema y Hibernate lo valida (`ddl-auto=validate`).
+Thymeleaf renderiza en el servidor: los formularios son `POST` con CSRF y la respuesta es una redirección. La **API REST** (`/api/v1`) es una fachada JSON sobre los mismos servicios, con CSRF por cookie, errores RFC 7807 y contrato OpenAPI en `/v3/api-docs`; Swagger UI queda en `/swagger-ui.html` y exige sesión. La aplicación de escritorio no reimplementa la interfaz: abre la misma web en WebView2 contra el backend local. Flyway crea el esquema y Hibernate lo valida (`ddl-auto=validate`).
+
+## API REST y reportes
+
+La API versionada comparte las reglas de negocio con las pantallas: no escribe stock por su cuenta ni duplica validaciones. Responde JSON, traduce los errores a `application/problem+json` (RFC 7807) y documenta el contrato con OpenAPI 3.
+
+| Endpoint | Qué hace |
+| --- | --- |
+| `GET /api/v1/products`, `GET /api/v1/products/{id}` | Catálogo paginado y detalle con lotes y disponibilidad |
+| `GET /api/v1/alerts` | Stock bajo y vencimientos próximos (14 días) |
+| `GET /api/v1/sales`, `POST /api/v1/sales` | Ventas recientes y registro de venta con FEFO |
+| `GET /api/v1/movements` | Auditoría de movimientos paginada |
+| `GET /api/v1/reconciliation` | Conciliación `sum(movements) == lot.quantity` (solo `ADMIN`) |
+| `GET /api/v1/csrf` | Token CSRF para las escrituras |
+
+Las lecturas y la venta exigen sesión; la conciliación es solo `ADMIN`. Para escribir, envía el token de `/api/v1/csrf` en la cabecera `X-XSRF-TOKEN` (o la cookie `XSRF-TOKEN`). Ejemplo con `curl` reutilizando la sesión del formulario de login:
+
+```powershell
+curl -c cookies.txt http://127.0.0.1:8080/login -o login.html
+# copia el value del input _csrf de login.html
+curl -b cookies.txt -c cookies.txt -d "_csrf=<token>&username=admin&password=<clave>" http://127.0.0.1:8080/login
+curl -b cookies.txt "http://127.0.0.1:8080/api/v1/products?page=1&size=20"
+```
+
+`GET /reportes/ejecutivo` (solo `ADMIN`) muestra el reporte del período —por defecto los últimos 30 días—: ventas válidas e ingreso, ranking de productos, valorización del inventario por ubicación (vendible y físico) y lotes por vencer en ventanas de 7, 15 y 30 días. `GET /reportes/ejecutivo/csv` lo descarga con separador `;`; las celdas que empiezan con `=`, `+`, `-` o `@` se neutralizan para que la planilla no las ejecute como fórmula.
 
 ## Cómo correrlo
 
@@ -83,7 +119,9 @@ docker compose up -d --build
 
 Cuando `docker compose ps` muestre el servicio `app` como `healthy`, abre <http://127.0.0.1:8080>. Sin `.env`, el stack usa las credenciales de desarrollo conocidas de `docker-compose.yml`; para claves propias, copia `.env.example` a `.env` antes de levantar. El administrador inicial se crea al arrancar con `ADMIN_PASSWORD`; los detalles de variables, respaldos y producción están en [docs/DESPLIEGUE.md](docs/DESPLIEGUE.md).
 
-**Qué está verificado:** la compilación del backend y la suite de `verification` con H2 se ejecutaron en este repositorio con el Maven Wrapper (ver [Verificación](#verificación)). La ruta Docker requiere Docker Desktop y se comprueba con los comandos de `docs/DESPLIEGUE.md`; la suite rápida no levanta contenedores, mientras que las pruebas etiquetadas `mariadb-it` usan Testcontainers y se ejecutan aparte.
+Con el perfil de observabilidad (`docker compose --profile observability up -d`) se suman Prometheus en <http://127.0.0.1:9090> y Grafana en <http://127.0.0.1:3000>, con el dashboard `emporio-inventario` ya provisionado. La guía está en [docs/OBSERVABILIDAD.md](docs/OBSERVABILIDAD.md).
+
+**Qué está verificado:** la compilación del backend, SpotBugs en cero y la suite de `verification` con H2 se ejecutaron en este repositorio con el Maven Wrapper (ver [Verificación](#verificación)). La ruta Docker requiere Docker Desktop y se comprueba con los comandos de `docs/DESPLIEGUE.md`; la suite rápida no levanta contenedores, mientras que las pruebas etiquetadas `mariadb-it` usan Testcontainers y se ejecutan aparte.
 
 ### Vía manual con Maven
 
@@ -107,10 +145,12 @@ Flyway crea el esquema, Hibernate lo valida y la aplicación escucha en `127.0.0
 ## Verificación
 
 ```powershell
-.\mvnw.cmd -f verification/pom.xml verify
+$env:MAVEN_OPTS = '-Xmx512m'
+.\mvnw.cmd -B -f Backend/pom.xml clean verify
+.\mvnw.cmd -B -f verification/pom.xml clean verify
 ```
 
-El módulo `verification` compila las fuentes reales de `Backend/src/main/java`, carga las vistas de `Frontend` y ejecuta las pruebas con H2 en memoria; no necesita MariaDB ni Docker. Al terminar deja el reporte de cobertura JaCoCo en `verification/target/site/jacoco/index.html`.
+`Backend/pom.xml verify` compila, empaqueta y ejecuta **SpotBugs** con `effort=Max` y `failOnError=true`: el análisis debe quedar en cero y cualquier hallazgo nuevo rompe el build (`Backend/spotbugs-exclude.xml` solo documenta falsos positivos justificados). `verification/pom.xml verify` compila las fuentes reales de `Backend/src/main/java`, carga las vistas de `Frontend` y ejecuta la suite con H2 en memoria; no necesita MariaDB ni Docker. El **umbral JaCoCo** (87 % de líneas y 83 % de instrucciones) falla el build ante una regresión, y `ArchitectureRulesTest` (ArchUnit) impide que `service`, `model` o `repository` dependan de `controller`, `web` o `api`. Al terminar queda el reporte en `verification/target/site/jacoco/index.html`.
 
 Para ejecutar las mismas pruebas contra MariaDB, apunta las variables a una base de pruebas **vacía y exclusiva** (las pruebas vacían tablas de inventario):
 
@@ -122,31 +162,34 @@ $env:TEST_DB_PASSWORD = 'tu_clave_de_pruebas'
 .\mvnw.cmd -f verification/pom.xml test -Dtest.profile=maria-test
 ```
 
-Las pruebas de integración etiquetadas `mariadb-it` usan Testcontainers y se ejecutan aparte; los comandos y la diferencia entre pruebas rápidas e integración están en [docs/BUILD.md](docs/BUILD.md). GitHub Actions compila y ejecuta estas verificaciones en entornos aislados.
+Las pruebas de integración etiquetadas `mariadb-it` corren aparte con Testcontainers: incluyen `MariaDbSmokeIT` y `MariaDbFullFlowIT` (FEFO, concurrencia con `FOR UPDATE`, anulación y Flyway real). Se ejecutan con `-Dgroups=mariadb-it -DexcludedGroups=`; los comandos y la diferencia entre prueba rápida e integración están en [docs/BUILD.md](docs/BUILD.md). GitHub Actions compila y ejecuta todo en entornos aislados, con un job dedicado a MariaDB.
 
 ## Estructura
 
 | Ruta | Contenido |
 | --- | --- |
-| `Backend/` | Proyecto Spring Boot: configuración, controladores, servicios, entidades, repositorios y migraciones Flyway |
-| `Backend/src/main/resources/db/migration/` | Migraciones versionadas del esquema (`V1__inventario.sql`) |
-| `Frontend/` | 16 plantillas Thymeleaf, CSS, JavaScript y la marca SVG |
+| `Backend/` | Proyecto Spring Boot: configuración, controladores MVC, API REST, servicios, entidades, repositorios y migraciones Flyway |
+| `Backend/src/main/java/cl/emporio/api/` | API versionada `/api/v1`: controlador, DTOs, errores RFC 7807, conciliación y configuración OpenAPI |
+| `Backend/src/main/resources/db/migration/` | Migraciones versionadas del esquema (`V1__inventario.sql`, `V2__indices_y_paginacion.sql`) |
+| `Frontend/` | 18 plantillas Thymeleaf, CSS, JavaScript y la marca SVG |
 | `Escritorio/` | Código C# de Windows Forms + WebView2, abridores y scripts de arranque, respaldo y parada |
 | `verification/` | Módulo Maven independiente que compila las fuentes de `Backend` y ejecuta las pruebas del sistema sobre H2 o MariaDB |
-| `docs/` | Arquitectura, ADRs, modelo de datos, compilación, despliegue y guía del escritorio |
+| `docs/` | Arquitectura, ADRs, modelo de datos, compilación, despliegue, observabilidad y concurrencia |
 | `docs/adr/` | Decisiones de arquitectura en formato MADR |
-| `.github/workflows/ci.yml` | Compilación y verificación continuas |
+| `.github/workflows/ci.yml` | Compilación, verificación, cobertura, integración con MariaDB y validación de Docker |
 | `docker-compose.yml` y `Backend/Dockerfile` | Arranque de la aplicación y MariaDB con Docker Compose |
+| `docker/observability/` | Prometheus, datasource de Grafana y dashboard versionado (perfil `observability`) |
 
 ## Alcance y limitaciones
 
 - Las ventas son **registros internos**: no emiten boletas ni facturas del SII. El sistema no es un punto de venta fiscal.
 - No integra balanzas, códigos de barras, órdenes de compra ni devoluciones parciales. La anulación devuelve la venta completa a sus lotes originales.
-- Los listados no están paginados: ventas muestra los últimos 100 registros, movimientos los últimos 200 e historial de producto los últimos 100. El resto permanece en MariaDB.
+- Las pantallas web mantienen topes de registros (ventas: últimos 100; movimientos: últimos 200; historial de producto: últimos 100). La API `/api/v1` sí pagina y filtra en SQL con `page`/`size`.
+- La API REST cubre consulta, venta y conciliación; la administración de catálogo, bodega y usuarios se hace por la web.
 - Una instalación atiende un negocio; las ubicaciones son lugares de bodega, no sucursales. Los roles disponibles son `ADMIN` y `VENTAS`.
-- No hay tablero de métricas ni observabilidad configurada, y las alertas son solo de pantalla (reposición y vencimiento), sin notificaciones externas.
+- La observabilidad es opcional: el perfil `observability` levanta Prometheus y Grafana; sin él no hay tablero y el health público solo informa `status`. Las alertas son de pantalla (reposición y vencimiento), sin notificaciones externas.
 - La aplicación de escritorio es Windows: depende del paquete local, de Java y de WebView2 Runtime. La web puede ejecutarse en otro sistema operativo.
-- La cobertura de pruebas está en ampliación; no hay umbral de cobertura que bloquee el build.
+- El build exige SpotBugs limpio y el umbral JaCoCo; las pruebas de integración con MariaDB usan Testcontainers y corren en CI, no en el build rápido.
 
 La validación con las personas del negocio, su catálogo y sus reglas operativas sigue siendo necesaria antes de usar el sistema como registro único.
 
@@ -157,10 +200,13 @@ La validación con las personas del negocio, su catálogo y sus reglas operativa
 - [Decisiones de arquitectura](docs/adr/): seis ADR en formato MADR.
 - [Compilación y pruebas](docs/BUILD.md): build, pruebas rápidas, MariaDB/Testcontainers y JaCoCo.
 - [Observabilidad](docs/OBSERVABILIDAD.md): Prometheus, Grafana, métricas JVM/HTTP/negocio y logs correlacionados.
+- [Concurrencia y benchmark](docs/CONCURRENCIA-Y-BENCHMARK.md): pruebas de estrés, invariantes y mediciones.
+- [Estudio de caso](docs/CASE-STUDY.md): recorrido del proyecto, decisiones y resultados.
 - [Seguridad](docs/SEGURIDAD.md): modelo de amenazas, controles, CSRF, límite de intentos y rotación de credenciales.
 - [Despliegue con Docker](docs/DESPLIEGUE.md): variables, puertos, respaldos y producción.
 - [Aplicación de escritorio](docs/ESCRITORIO.md): compilación del paquete Windows y estructura del ZIP.
 - [Contribución](CONTRIBUTING.md): puesta en marcha, reglas de cambio y checklist de PR.
+- [Read me en inglés](README.en.md): the same overview in English.
 
 ## Licencia y procedencia
 

@@ -10,6 +10,8 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -63,9 +65,17 @@ public final class ApiDtos {
     }
 
     public record ProductDetail(ProductSummary product, List<LotDetail> lots) {
+
+        public ProductDetail {
+            lots = inmutable(lots);
+        }
     }
 
     public record ProductPage(List<ProductSummary> items, int page, int size, long total, int totalPages) {
+
+        public ProductPage {
+            items = inmutable(items);
+        }
     }
 
     // ----------------------------------------------------------------- alertas
@@ -100,6 +110,11 @@ public final class ApiDtos {
         List<StockAlert> lowStock,
         List<ExpiryAlert> expiringSoon
     ) {
+
+        public Alerts {
+            lowStock = inmutable(lowStock);
+            expiringSoon = inmutable(expiringSoon);
+        }
     }
 
     // ------------------------------------------------------------------ ventas
@@ -122,6 +137,10 @@ public final class ApiDtos {
         @NotBlank(message = "El medio de pago es obligatorio.")
         String paymentMethod
     ) {
+
+        public SaleRequest {
+            items = inmutable(items);
+        }
     }
 
     public record SaleSummary(
@@ -136,6 +155,10 @@ public final class ApiDtos {
     }
 
     public record SalePage(List<SaleSummary> items, int page, int size, long total, int totalPages) {
+
+        public SalePage {
+            items = inmutable(items);
+        }
     }
 
     // ------------------------------------------------------------- movimientos
@@ -157,6 +180,10 @@ public final class ApiDtos {
     }
 
     public record MovementPage(List<MovementSummary> items, int page, int size, long total, int totalPages) {
+
+        public MovementPage {
+            items = inmutable(items);
+        }
     }
 
     // ------------------------------------------------------------ conciliación
@@ -178,11 +205,27 @@ public final class ApiDtos {
         int checkedLots,
         List<ReconciliationDiscrepancy> discrepancies
     ) {
+
+        public Reconciliation {
+            discrepancies = inmutable(discrepancies);
+        }
     }
 
     // -------------------------------------------------------------------- CSRF
 
     /** Entrega el token CSRF que un cliente debe reenviar en la cabecera para escribir. */
     public record CsrfTokenResponse(String headerName, String parameterName, String token) {
+    }
+
+    /**
+     * Copia defensiva inmutable de una lista de un DTO.
+     *
+     * <p>Un {@code record} con un componente {@code List} no es inmutable por sí solo: si
+     * guardara la referencia recibida, el llamador podría modificar la respuesta ya emitida.
+     * Se conserva la posibilidad de elementos nulos para que Bean Validation pueda informar
+     * un elemento inválido como 400 y no como una excepción al construir el DTO.</p>
+     */
+    private static <T> List<T> inmutable(List<T> valores) {
+        return valores == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(valores));
     }
 }

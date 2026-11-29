@@ -2,6 +2,7 @@ package cl.emporio.web;
 
 import cl.emporio.api.ApiInventoryController;
 import cl.emporio.controller.EmporioController;
+import cl.emporio.controller.ReportesController;
 import cl.emporio.service.command.SupplierCommand;
 import cl.emporio.model.Lot;
 import cl.emporio.model.Product;
@@ -46,8 +47,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <p>La tabla {@link #RUTAS} declara, para cada {@code @RequestMapping} de los controladores,
  * el rol que define el negocio. La prueba de reflexión falla si aparece una ruta nueva (o se
  * elimina una existente) sin actualizar la tabla, que es el contrato que este test protege.
- * Las pruebas parametrizadas comprueban el comportamiento real: VENTAS recibe 403 en las
- * rutas ADMIN y un anónimo va al login en todo lo que no es público.</p>
+ * Las rutas de infraestructura que no son {@code @RequestMapping} propios (documentación
+ * OpenAPI/Swagger y actuator) se auditan en {@link #RUTAS_INFRAESTRUCTURA}: también deben
+ * declarar su rol y ninguna puede quedar abierta. Las pruebas parametrizadas comprueban el
+ * comportamiento real: VENTAS recibe 403 en las rutas ADMIN y un anónimo va al login en todo
+ * lo que no es público.</p>
  *
  * <p>Criterio de negocio: ADMIN crea y modifica catálogo, usuarios, ubicaciones, proveedores,
  * parámetros, reportes/exportaciones, calidad de lote y anulación de ventas. VENTAS vende y
@@ -70,9 +74,10 @@ class AutorizacionTest extends WebTestSupport {
     }
 
     /**
-     * Tabla completa de rutas de {@link EmporioController}, {@link PaginaLoginBloqueadoController}
-     * y {@link ApiInventoryController}. Si agregas una ruta, declárala aquí con su rol:
-     * la prueba {@link #todaRutaDeclaraSuRol()} falla a propósito si no lo haces.
+     * Tabla completa de rutas de {@link EmporioController}, {@link ReportesController},
+     * {@link PaginaLoginBloqueadoController} y {@link ApiInventoryController}. Si agregas una
+     * ruta, declárala aquí con su rol: la prueba {@link #todaRutaDeclaraSuRol()} falla a
+     * propósito si no lo haces.
      */
     private static final List<Ruta> RUTAS = List.of(
         ruta("GET", "/login", Rol.PUBLICO),
@@ -109,6 +114,9 @@ class AutorizacionTest extends WebTestSupport {
         ruta("GET", "/usuarios", Rol.ADMIN),
         ruta("POST", "/usuarios", Rol.ADMIN),
         ruta("GET", "/reportes/inventario.csv", Rol.ADMIN),
+        // Reporte ejecutivo (pantalla y CSV): el prefijo /reportes/** ya lo reserva a ADMIN.
+        ruta("GET", "/reportes/ejecutivo", Rol.ADMIN),
+        ruta("GET", "/reportes/ejecutivo/csv", Rol.ADMIN),
         // API REST versionada (/api/v1). La lectura y la venta son el uso diario de
         // VENTAS; la conciliación de stock es una operación de administración.
         ruta("GET", "/api/v1/products", Rol.AUTENTICADO),
@@ -125,6 +133,33 @@ class AutorizacionTest extends WebTestSupport {
         return new Ruta(metodo, patron, rol);
     }
 
+    /**
+     * Rutas de infraestructura que no salen de un {@code @RequestMapping} propio: la
+     * documentación OpenAPI/Swagger (springdoc) y los endpoints de actuator. También deben
+     * declarar su rol aquí; la prueba {@link #infraestructuraNoDejaRutasAbiertas()} comprueba
+     * que ninguna responda 200 a un anónimo salvo las que son públicas a propósito.
+     */
+    private static final List<Ruta> RUTAS_INFRAESTRUCTURA = List.of(
+        // Documentación: exige sesión, igual que el resto de la aplicación. Las rutas
+        // exactas coinciden con springdoc.api-docs.path y springdoc.swagger-ui.path.
+        ruta("GET", "/swagger-ui.html", Rol.AUTENTICADO),
+        ruta("GET", "/swagger-ui/index.html", Rol.AUTENTICADO),
+        ruta("GET", "/v3/api-docs", Rol.AUTENTICADO),
+        ruta("GET", "/v3/api-docs/swagger-config", Rol.AUTENTICADO),
+        // Actuator: cadena propia (ActuatorSecurityConfig) con health público y el resto
+        // reservado a ADMIN por HTTP Basic.
+        ruta("GET", "/actuator/health", Rol.PUBLICO),
+        ruta("GET", "/actuator/health/liveness", Rol.PUBLICO),
+        ruta("GET", "/actuator/health/readiness", Rol.PUBLICO),
+        ruta("GET", "/actuator/info", Rol.ADMIN),
+        ruta("GET", "/actuator/metrics", Rol.ADMIN),
+        ruta("GET", "/actuator/prometheus", Rol.ADMIN)
+    );
+
+    /** Rutas propias más rutas de infraestructura: el universo completo a auditar. */
+    private static final List<Ruta> RUTAS_AUDITADAS = Stream.concat(
+        RUTAS.stream(), RUTAS_INFRAESTRUCTURA.stream()).toList();
+
     @Test
     @DisplayName("Toda ruta del código está declarada con un rol; una ruta nueva sin declarar hace fallar la prueba")
     void todaRutaDeclaraSuRol() {
@@ -136,10 +171,71 @@ class AutorizacionTest extends WebTestSupport {
             .as("La tabla de rutas no debe tener entradas duplicadas")
             .hasSize(RUTAS.size());
 
+        Set<String> auditadas = RUTAS_AUDITADAS.stream()
+            .map(Ruta::clave)
+            .collect(Collectors.toCollection(TreeSet::new));
+
+        assertThat(auditadas)
+            .as("Las rutas propias y las de infraestructura no deben solaparse")
+            .hasSize(RUTAS_AUDITADAS.size());
+
         assertThat(rutasDelCodigo())
             .as("Agregaste o quitaste una ruta sin actualizar la tabla de roles de AutorizacionTest: "
                 + "declara el método, la ruta y su rol (PUBLICO, AUTENTICADO o ADMIN)")
             .containsExactlyInAnyOrderElementsOf(declaradas);
+    }
+
+    @Test
+    @DisplayName("Ninguna ruta de infraestructura queda abierta: docs exigen sesión y actuator, ADMIN")
+    void infraestructuraNoDejaRutasAbiertas() throws Exception {
+        for (Ruta ruta : RUTAS_INFRAESTRUCTURA) {
+            int estado = mvc.perform(get(ruta.patron())).andReturn().getResponse().getStatus();
+            if (ruta.rol() == Rol.PUBLICO) {
+                assertThat(estado).as("%s es pública a propósito", ruta.clave()).isEqualTo(200);
+            } else if (ruta.patron().startsWith("/actuator/")) {
+                assertThat(estado).as("%s exige credenciales ADMIN por HTTP Basic", ruta.clave())
+                    .isEqualTo(401);
+            } else {
+                assertThat(estado)
+                    .as("%s no puede quedar sin regla de autorización (nunca 200 a un anónimo)",
+                        ruta.clave())
+                    .isIn(302, 303);
+            }
+        }
+    }
+
+    @Test
+    @WithMockUser(username = "admin", roles = "ADMIN")
+    @DisplayName("ADMIN obtiene el contrato OpenAPI y Swagger UI; /api/v1 queda documentada")
+    void documentacionOpenApiSeSirveYDescribeLaApi() throws Exception {
+        mvc.perform(get("/v3/api-docs"))
+            .andExpect(status().isOk())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+            .andExpect(jsonPath("$.openapi").exists())
+            .andExpect(jsonPath("$.paths['/api/v1/products']").exists());
+
+        mvc.perform(get("/swagger-ui/index.html"))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("Swagger")));
+    }
+
+    @Test
+    @DisplayName("Actuator: health es público sin detalles y el resto exige ADMIN por HTTP Basic")
+    void actuatorSaludEsPublicaYLasMetricasExigenAdmin() throws Exception {
+        mvc.perform(get("/actuator/health"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("UP"))
+            .andExpect(jsonPath("$.components").doesNotExist());
+
+        for (String ruta : List.of("/actuator/info", "/actuator/metrics", "/actuator/prometheus")) {
+            mvc.perform(get(ruta)).andExpect(status().isUnauthorized());
+            mvc.perform(get(ruta).with(user("vendedor").roles("VENTAS")))
+                .andExpect(status().isForbidden());
+        }
+
+        mvc.perform(get("/actuator/metrics").with(user("admin").roles("ADMIN")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.names").isArray());
     }
 
     @Test
@@ -154,8 +250,9 @@ class AutorizacionTest extends WebTestSupport {
     }
 
     static Stream<Arguments> rutasNoPublicas() {
-        return RUTAS.stream()
+        return RUTAS_AUDITADAS.stream()
             .filter(ruta -> ruta.rol() != Rol.PUBLICO)
+            .filter(ruta -> !ruta.patron().startsWith("/actuator/")) // cadena y respuesta propias
             .map(ruta -> Arguments.of(ruta.metodo(), ruta.patron()));
     }
 
@@ -178,8 +275,9 @@ class AutorizacionTest extends WebTestSupport {
     }
 
     static Stream<Arguments> rutasAdministrativas() {
-        return RUTAS.stream()
+        return RUTAS_AUDITADAS.stream()
             .filter(ruta -> ruta.rol() == Rol.ADMIN)
+            .filter(ruta -> !ruta.patron().startsWith("/actuator/")) // cadena y respuesta propias
             .map(ruta -> Arguments.of(ruta.metodo(), ruta.patron()));
     }
 
@@ -242,6 +340,7 @@ class AutorizacionTest extends WebTestSupport {
             "/productos/nuevo",
             "/productos/" + producto.id + "/editar",
             "/entradas/nueva",
+            "/reportes/ejecutivo",
             "/ubicaciones",
             "/ubicaciones/" + ubicacion.id + "/editar",
             "/proveedores",
@@ -375,13 +474,13 @@ class AutorizacionTest extends WebTestSupport {
 
     /**
      * Enumera los {@code @RequestMapping} reales (incluidas las anotaciones compuestas como
-     * {@code @GetMapping}) de los dos controladores MVC. No usa el contexto de Spring para que
-     * el fallo señale el código y no una configuración de la cadena de filtros.
+     * {@code @GetMapping}) de los controladores de la aplicación. No usa el contexto de Spring
+     * para que el fallo señale el código y no una configuración de la cadena de filtros.
      */
     private static Set<String> rutasDelCodigo() {
         Set<String> rutas = new TreeSet<>();
-        for (Class<?> controlador : List.of(EmporioController.class, PaginaLoginBloqueadoController.class,
-                ApiInventoryController.class)) {
+        for (Class<?> controlador : List.of(EmporioController.class, ReportesController.class,
+                PaginaLoginBloqueadoController.class, ApiInventoryController.class)) {
             RequestMapping deClase = AnnotatedElementUtils.findMergedAnnotation(controlador, RequestMapping.class);
             String prefijo = deClase == null || deClase.value().length == 0 ? "" : deClase.value()[0];
             for (Method metodo : controlador.getDeclaredMethods()) {

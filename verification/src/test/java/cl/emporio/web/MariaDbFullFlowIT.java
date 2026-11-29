@@ -1,6 +1,5 @@
 package cl.emporio.web;
 
-import cl.emporio.controller.Forms;
 import cl.emporio.model.Location;
 import cl.emporio.model.Lot;
 import cl.emporio.model.Product;
@@ -10,6 +9,12 @@ import cl.emporio.repository.ProductRepository;
 import cl.emporio.service.BusinessClock;
 import cl.emporio.service.BusinessException;
 import cl.emporio.service.InventoryService;
+import cl.emporio.service.command.CancelSaleCommand;
+import cl.emporio.service.command.LocationCommand;
+import cl.emporio.service.command.ProductCommand;
+import cl.emporio.service.command.ReceiveLotCommand;
+import cl.emporio.service.command.SaleLineInput;
+import cl.emporio.service.command.SellCommand;
 import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -266,13 +271,13 @@ class MariaDbFullFlowIT {
                         // El servicio ordena los bloqueos por id de producto aunque
                         // los ítems lleguen en orden invertido: ésta es la prueba de
                         // que el orden de bloqueo evita el deadlock en MariaDB.
-                        List<InventoryService.SaleItem> items = invertido
-                            ? List.of(new InventoryService.SaleItem(productoB.id, new BigDecimal("2")),
-                                      new InventoryService.SaleItem(productoA.id, new BigDecimal("2")))
-                            : List.of(new InventoryService.SaleItem(productoA.id, new BigDecimal("2")),
-                                      new InventoryService.SaleItem(productoB.id, new BigDecimal("2")));
-                        Sale venta = inventory.sell(sala.id, items, "EFECTIVO",
-                            invertido ? "cajera-inversa" : "cajera-directa");
+                        List<SaleLineInput> items = invertido
+                            ? List.of(new SaleLineInput(productoB.id, new BigDecimal("2")),
+                                      new SaleLineInput(productoA.id, new BigDecimal("2")))
+                            : List.of(new SaleLineInput(productoA.id, new BigDecimal("2")),
+                                      new SaleLineInput(productoB.id, new BigDecimal("2")));
+                        Sale venta = inventory.sell(new SellCommand(sala.id, items, "EFECTIVO",
+                            invertido ? "cajera-inversa" : "cajera-directa"));
                         return new Resultado(venta.id, null);
                     } catch (Throwable error) {
                         return new Resultado(null, error);
@@ -374,7 +379,7 @@ class MariaDbFullFlowIT {
         assertThat(contar("sale_lines where sale_id = " + venta.id)).isEqualTo(3);
 
         String motivo = "Cliente devuelve el pedido";
-        inventory.cancelSale(venta.id, motivo, "supervisor");
+        inventory.cancelSale(new CancelSaleCommand(venta.id, motivo, "supervisor"));
 
         Map<String, Object> filaVenta = jdbc.queryForMap(
             "select total, cancelled, cancellation_reason from sales where id = ?", venta.id);
@@ -410,7 +415,7 @@ class MariaDbFullFlowIT {
 
         // Anular dos veces no vuelve a sumar stock ni duplica la auditoría.
         int anulacionesAntes = contar("movements where kind = 'ANULACIÓN'");
-        assertThatThrownBy(() -> inventory.cancelSale(venta.id, "Segundo intento", "supervisor"))
+        assertThatThrownBy(() -> inventory.cancelSale(new CancelSaleCommand(venta.id, "Segundo intento", "supervisor")))
             .isInstanceOf(BusinessException.class)
             .hasMessageContaining("ya está anulada");
         assertThat(contar("movements where kind = 'ANULACIÓN'")).isEqualTo(anulacionesAntes);
@@ -425,44 +430,29 @@ class MariaDbFullFlowIT {
 
     private Product producto(String etiqueta) {
         String sufijo = unico(etiqueta);
-        Forms.ProductForm form = new Forms.ProductForm();
-        form.sku = "IT-" + sufijo;
-        form.name = "Producto " + sufijo;
-        form.category = "Frutos secos";
-        form.unit = "kg";
-        form.minimumStock = BigDecimal.ZERO;
-        form.salePrice = new BigDecimal(PRECIO_KG);
-        form.description = "Datos de integración MariaDB";
-        return inventory.saveProduct(null, form);
+        return inventory.saveProduct(new ProductCommand(null, "IT-" + sufijo, "Producto " + sufijo,
+            "Frutos secos", "kg", BigDecimal.ZERO, new BigDecimal(PRECIO_KG),
+            "Datos de integración MariaDB"));
     }
 
     private Location ubicacion(String etiqueta) {
         String sufijo = unico(etiqueta);
-        Forms.LocationForm form = new Forms.LocationForm();
-        form.name = "Ubicación " + sufijo;
-        form.description = "Referencia de integración " + sufijo;
-        return inventory.saveLocation(null, form);
+        return inventory.saveLocation(new LocationCommand(null, "Ubicación " + sufijo,
+            "Referencia de integración " + sufijo));
     }
 
     private Lot recibir(Product producto, Location sala, String etiqueta, String cantidad,
                         LocalDate recibidoEl, LocalDate venceEl, String calidad) {
-        Forms.ReceiptForm form = new Forms.ReceiptForm();
-        form.productId = producto.id;
-        form.locationId = sala.id;
-        form.code = ("IT-" + unico(etiqueta));
-        form.quantity = new BigDecimal(cantidad);
-        form.unitCost = new BigDecimal("500");
-        form.receivedOn = recibidoEl;
-        form.expiresOn = venceEl;
-        form.quality = calidad;
-        form.reason = "Recepción de integración " + etiqueta;
-        return inventory.receive(form, ACTOR);
+        return inventory.receive(new ReceiveLotCommand(
+            producto.id, sala.id, null, "IT-" + unico(etiqueta), new BigDecimal(cantidad),
+            new BigDecimal("500"), recibidoEl, venceEl, calidad,
+            "Recepción de integración " + etiqueta, ACTOR));
     }
 
     private Sale vender(Location sala, Product producto, String cantidad) {
-        return inventory.sell(sala.id,
-            List.of(new InventoryService.SaleItem(producto.id, new BigDecimal(cantidad))),
-            "EFECTIVO", ACTOR);
+        return inventory.sell(new SellCommand(sala.id,
+            List.of(new SaleLineInput(producto.id, new BigDecimal(cantidad))),
+            "EFECTIVO", ACTOR));
     }
 
     private static String unico(String etiqueta) {

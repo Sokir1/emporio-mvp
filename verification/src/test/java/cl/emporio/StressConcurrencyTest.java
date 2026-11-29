@@ -1,6 +1,5 @@
 package cl.emporio;
 
-import cl.emporio.controller.Forms;
 import cl.emporio.model.Lot;
 import cl.emporio.model.Movement;
 import cl.emporio.model.Product;
@@ -8,6 +7,11 @@ import cl.emporio.model.Sale;
 import cl.emporio.model.SaleLine;
 import cl.emporio.service.BusinessException;
 import cl.emporio.service.InventoryService;
+import cl.emporio.service.command.CancelSaleCommand;
+import cl.emporio.service.command.ReceiveLotCommand;
+import cl.emporio.service.command.SaleLineInput;
+import cl.emporio.service.command.SellCommand;
+import cl.emporio.service.command.TransferCommand;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -90,12 +94,12 @@ class StressConcurrencyTest extends DomainTestSupport {
 
         long inicio = System.nanoTime();
         List<Resultado<Sale>> resultados = enParalelo(HILOS_VENTAS_CRUZADAS, i -> {
-            List<InventoryService.SaleItem> items = i % 2 == 0
-                    ? List.of(new InventoryService.SaleItem(a.id, UNO),
-                              new InventoryService.SaleItem(b.id, UNO))
-                    : List.of(new InventoryService.SaleItem(b.id, UNO),
-                              new InventoryService.SaleItem(a.id, UNO));
-            return () -> inventory.sell(front.id, items, "EFECTIVO", "cajera-" + i);
+            List<SaleLineInput> items = i % 2 == 0
+                    ? List.of(new SaleLineInput(a.id, UNO),
+                              new SaleLineInput(b.id, UNO))
+                    : List.of(new SaleLineInput(b.id, UNO),
+                              new SaleLineInput(a.id, UNO));
+            return () -> inventory.sell(new SellCommand(front.id, items, "EFECTIVO", "cajera-" + i));
         });
         long ms = milisegundos(inicio);
 
@@ -176,7 +180,7 @@ class StressConcurrencyTest extends DomainTestSupport {
 
         long inicio = System.nanoTime();
         List<Resultado<String>> resultados = enParalelo(HILOS_ANULACION, i -> () -> {
-            inventory.cancelSale(venta.id, "Error de digitación", "supervisor-" + i);
+            inventory.cancelSale(new CancelSaleCommand(venta.id, "Error de digitación", "supervisor-" + i));
             return "ANULADA";
         });
         long ms = milisegundos(inicio);
@@ -248,33 +252,34 @@ class StressConcurrencyTest extends DomainTestSupport {
             if (i < 6) {
                 int indice = i;
                 return () -> {
-                    Forms.ReceiptForm form = new Forms.ReceiptForm();
-                    form.productId = producto.id;
-                    form.locationId = indice % 2 == 0 ? front.id : back.id;
-                    form.code = "MIX-R-" + indice;
-                    form.quantity = new BigDecimal("5");
-                    form.unitCost = new BigDecimal("500");
-                    form.receivedOn = hoy;
-                    form.expiresOn = hoy.plusDays(60);
-                    form.quality = "APTO";
-                    form.reason = "Recepción concurrente " + indice;
-                    inventory.receive(form, "bodeguero-" + indice);
+                    inventory.receive(new ReceiveLotCommand(
+                            producto.id,
+                            indice % 2 == 0 ? front.id : back.id,
+                            null,
+                            "MIX-R-" + indice,
+                            new BigDecimal("5"),
+                            new BigDecimal("500"),
+                            hoy,
+                            hoy.plusDays(60),
+                            "APTO",
+                            "Recepción concurrente " + indice,
+                            "bodeguero-" + indice));
                     return "RECEPCION";
                 };
             }
             if (i < 14) {
                 int indice = i;
                 return () -> {
-                    inventory.sell(front.id,
-                            List.of(new InventoryService.SaleItem(producto.id, UNO)),
-                            "EFECTIVO", "cajera-" + indice);
+                    inventory.sell(new SellCommand(front.id,
+                            List.of(new SaleLineInput(producto.id, UNO)),
+                            "EFECTIVO", "cajera-" + indice));
                     return "VENTA";
                 };
             }
             int indice = i;
             return () -> {
-                inventory.transfer(frenteInicial.id, back.id, UNO,
-                        "Traslado concurrente " + indice, "bodeguero-" + indice);
+                inventory.transfer(new TransferCommand(frenteInicial.id, back.id, UNO,
+                        "Traslado concurrente " + indice, "bodeguero-" + indice));
                 return "TRASLADO";
             };
         });

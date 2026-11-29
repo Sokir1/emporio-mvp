@@ -136,9 +136,12 @@ Las reglas están en `SecurityConfig` (método `security`). Lo público es solo:
 | `/bodega/**` | POST | ADMIN (traslado, ajuste y calidad) |
 | `/ubicaciones/**`, `/proveedores/**`, `/usuarios/**` | GET/POST | ADMIN |
 | `/ventas/*/anular` | POST | ADMIN |
-| `/reportes/**` (incluye `/reportes/inventario.csv`) | GET | ADMIN |
+| `/reportes/**` (incluye `/reportes/inventario.csv`, `/reportes/ejecutivo` y su CSV) | GET | ADMIN |
 | Resumen, productos, bodega, ventas, alertas, movimientos, “Mi cuenta” | GET/POST | Cualquier usuario autenticado |
-| `/actuator/**` | * | Cadena aparte en `ActuatorSecurityConfig` |
+| `/api/v1/**` (salvo conciliación) | GET/POST | Cualquier usuario autenticado; 401/403 JSON |
+| `/api/v1/reconciliation` | GET | ADMIN |
+| `/v3/api-docs`, `/swagger-ui/**` | GET | Sesión iniciada, con CSP que permite los estilos de Swagger |
+| `/actuator/**` | * | Cadena aparte: `health` y probes públicos (solo `status`); `info`, `metrics` y `prometheus`, ADMIN por HTTP Basic |
 
 Respuestas de error:
 
@@ -310,14 +313,20 @@ La clase `verification/src/test/java/cl/emporio/web/AutorizacionTest.java` audit
 la autorización de todas las rutas:
 
 - declara en una tabla el rol esperado de cada `@RequestMapping` de
-  `EmporioController` y `PaginaLoginBloqueadoController`; la prueba de reflexión
-  falla si aparece una ruta nueva sin declarar (o si se elimina una existente);
+  `EmporioController`, `ReportesController`, `PaginaLoginBloqueadoController` y
+  `ApiInventoryController`; la prueba de reflexión falla si aparece una ruta nueva
+  sin declarar (o si se elimina una existente);
+- audita además las rutas de infraestructura que no son `@RequestMapping`:
+  `/v3/api-docs`, `/swagger-ui/**` y los endpoints de actuator; ninguna puede
+  devolver 200 a un anónimo salvo `health`, que es público a propósito;
 - comprueba que `VENTAS` recibe 403 con la página propia en todas las rutas ADMIN,
-  incluida la exportación `/reportes/inventario.csv`;
-- comprueba que `ADMIN` abre las pantallas de administración y completa las
-  acciones sensibles (alta/edición, entradas, bodega, catálogos, usuarios,
-  anulación y exportación);
-- comprueba que toda ruta no pública redirige al login sin sesión.
+  incluidas `/reportes/inventario.csv` y `/reportes/ejecutivo/**`, y JSON 403 en
+  `/api/v1/reconciliation`;
+- comprueba que `ADMIN` abre las pantallas de administración —incluido el reporte
+  ejecutivo— y completa las acciones sensibles (alta/edición, entradas, bodega,
+  catálogos, usuarios, anulación y exportación);
+- comprueba que toda ruta no pública redirige al login sin sesión, y que la API
+  responde 401 JSON en lugar de redirigir.
 
 Con la aplicación levantada:
 

@@ -2,18 +2,19 @@
 <!--
   Exclusiones puntuales y justificadas de SpotBugs.
 
-  Las dos clases excluidas son propiedad de otras tareas en curso y no se
-  pueden editar aquí:
+  Todo lo demás debe quedar en cero: el pom tiene failOnError=true para que
+  cualquier hallazgo nuevo rompa `mvn verify`.
 
-  * InventoryService guarda el EntityManager de JPA (EI_EXPOSE_REP2). Es el
-    patrón normal de un servicio @Transactional; el contenedor lo inyecta y el
-    servicio no lo expone.
+  * InventoryService y ApiReconciliationService guardan el EntityManager de JPA
+    (EI_EXPOSE_REP2). Es el patrón normal de un servicio @Transactional: el
+    contenedor lo inyecta y el servicio no lo expone.
   * ReceiptForm.expiresOn/supplierId son campos públicos sin escritura en Java:
     los completa el binding de Spring MVC por reflexión (UWF es un falso
     positivo del análisis estático).
-
-  Todo lo demás debe quedar en cero: el pom tiene failOnError=true para que
-  cualquier hallazgo nuevo rompa `mvn verify`.
+  * Los DTO de /api/v1 son records de solo lectura que Jackson serializa. Sus
+    constructores copian las listas a vistas inmutables (ApiDtos#inmutable), de
+    modo que la respuesta no se puede alterar desde fuera; SpotBugs no modela
+    esa copia y marca EI_EXPOSE_REP/REP2 sobre el tipo List.
 -->
 <FindBugsFilter>
   <Match>
@@ -27,5 +28,13 @@
   <Match>
     <Class name="cl.emporio.controller.Forms$ReceiptForm"/>
     <Bug pattern="UWF_UNWRITTEN_PUBLIC_OR_PROTECTED_FIELD"/>
+  </Match>
+  <Match>
+    <Class name="cl.emporio.api.ApiReconciliationService"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="~cl\.emporio\.api\.ApiDtos\$.*"/>
+    <Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/>
   </Match>
 </FindBugsFilter>
