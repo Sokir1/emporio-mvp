@@ -1,5 +1,7 @@
 package cl.emporio.config;
 
+import cl.emporio.api.ApiAccessDeniedHandler;
+import cl.emporio.api.ApiAuthenticationEntryPoint;
 import cl.emporio.repository.UserRepository;
 import cl.emporio.security.AccesoDenegadoHandler;
 import cl.emporio.security.AuditoriaSeguridad;
@@ -13,6 +15,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.ServletListenerRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
@@ -53,6 +56,16 @@ public class SecurityConfig {
     private static final String CSP = "default-src 'self'; script-src 'self'; style-src 'self'; "
         + "img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; "
         + "base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
+
+    /**
+     * Swagger UI aplica estilos en línea al renderizar el documento; sin
+     * {@code style-src 'unsafe-inline'} la página se ve sin formato. La relajación se limita a
+     * las rutas de documentación mediante una cadena de seguridad propia: las pantallas del
+     * Emporio conservan la CSP estricta de arriba.
+     */
+    private static final String CSP_SWAGGER = "default-src 'self'; script-src 'self'; "
+        + "style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; "
+        + "connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
 
     /** Rutas accesibles sin autenticación. Todo lo demás exige sesión. */
     private static final String[] PUBLICAS = {
@@ -117,11 +130,40 @@ public class SecurityConfig {
         return new ServletListenerRegistrationBean<>(new HttpSessionEventPublisher());
     }
 
+    /**
+     * Cadena exclusiva de la documentación OpenAPI y Swagger UI.
+     *
+     * <p>Se evalúa antes que la cadena general y solo aplica a estas rutas. Exige una sesión
+     * autenticada (como el resto de la aplicación), desactiva CSRF porque únicamente sirve
+     * recursos GET y usa una CSP que permite los estilos en línea de Swagger UI sin relajar
+     * la de las pantallas del Emporio.</p>
+     */
+    @Bean
+    @Order(1)
+    SecurityFilterChain openApiSecurity(HttpSecurity http) throws Exception {
+        return http
+            .securityMatcher("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**")
+            .authorizeHttpRequests(a -> a.anyRequest().authenticated())
+            .csrf(c -> c.disable())
+            .headers(h -> {
+                h.contentSecurityPolicy(c -> c.policyDirectives(CSP_SWAGGER));
+                h.frameOptions(f -> f.sameOrigin());
+                h.referrerPolicy(r -> r.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER));
+            })
+            .exceptionHandling(e -> e.authenticationEntryPoint(new PuntoEntradaAutenticacion()))
+            .build();
+    }
+
     @Bean
     SecurityFilterChain security(HttpSecurity http, LoginAttemptService intentos, AuditoriaSeguridad auditoria,
                                  IdentificadorPeticion identificador, PaginaSeguridad pagina,
                                  SessionRegistry sesiones, Environment entorno) throws Exception {
         boolean hstsActivo = hstsHabilitado || entorno.acceptsProfiles(Profiles.of("prod"));
+
+        PuntoEntradaAutenticacion entradaNavegador = new PuntoEntradaAutenticacion();
+        AccesoDenegadoHandler denegadoNavegador = new AccesoDenegadoHandler(auditoria, identificador, pagina);
+        ApiAuthenticationEntryPoint entradaApi = new ApiAuthenticationEntryPoint();
+        ApiAccessDeniedHandler denegadoApi = new ApiAccessDeniedHandler(auditoria, identificador);
 
         CookieCsrfTokenRepository csrf = CookieCsrfTokenRepository.withHttpOnlyFalse();
         // La cookie del token no es HttpOnly (la necesita el JS), pero sí SameSite=Lax:
@@ -144,6 +186,11 @@ public class SecurityConfig {
                     "/entradas/nueva", "/ubicaciones/**", "/proveedores/**", "/usuarios/**").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.POST, "/productos/**", "/entradas/**", "/ubicaciones/**",
                     "/proveedores/**", "/usuarios/**", "/bodega/**", "/ventas/*/anular").hasRole("ADMIN")
+                // API REST versionada: solo la auditoría de conciliación queda reservada a
+                // ADMIN; la lectura y la creación de ventas son el uso autenticado normal.
+                // La documentación (/v3/api-docs, /swagger-ui/**) tiene su propia cadena.
+                .requestMatchers("/api/v1/reconciliation").hasRole("ADMIN")
+                .requestMatchers("/api/v1/**").authenticated()
                 // Todo lo demás (resumen, productos, bodega, ventas, alertas, movimientos,
                 // mi cuenta) exige una sesión autenticada: es el uso diario de VENTAS.
                 .anyRequest().authenticated())
@@ -197,8 +244,22 @@ public class SecurityConfig {
             // tal cual en la cabecera X-XSRF-TOKEN; ver docs/SEGURIDAD.md.
             .csrf(c -> c.csrfTokenRepository(csrf).csrfTokenRequestHandler(csrfHandler))
             .exceptionHandling(e -> e
-                .authenticationEntryPoint(new PuntoEntradaAutenticacion())
-                .accessDeniedHandler(new AccesoDenegadoHandler(auditoria, identificador, pagina)))
+                // Los clientes de /api/v1 siempre reciben JSON 401/403; el navegador
+                // conserva la redirección al login y la página de acceso denegado.
+                .authenticationEntryPoint((request, response, exception) -> {
+                    if (ApiAuthenticationEntryPoint.esRutaApi(request)) {
+                        entradaApi.commence(request, response, exception);
+                    } else {
+                        entradaNavegador.commence(request, response, exception);
+                    }
+                })
+                .accessDeniedHandler((request, response, exception) -> {
+                    if (ApiAuthenticationEntryPoint.esRutaApi(request)) {
+                        denegadoApi.handle(request, response, exception);
+                    } else {
+                        denegadoNavegador.handle(request, response, exception);
+                    }
+                }))
             .build();
     }
 }

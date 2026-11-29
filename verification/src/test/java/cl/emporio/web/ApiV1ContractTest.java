@@ -1,0 +1,310 @@
+package cl.emporio.web;
+
+import cl.emporio.model.Location;
+import cl.emporio.model.Lot;
+import cl.emporio.model.Product;
+import com.jayway.jsonpath.JsonPath;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.startsWith;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrlPattern;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * Contrato de la API REST versionada ({@code /api/v1}) y de su documentación OpenAPI.
+ *
+ * <p>Cubre forma de las respuestas, errores RFC 7807, autorización, CSRF por cabecera y la
+ * auditoría de conciliación. Los datos se crean con los servicios reales de inventario para
+ * que la prueba valide el comportamiento de punta a punta y no una respuesta simulada.</p>
+ */
+@DisplayName("Contrato de la API REST /api/v1")
+class ApiV1ContractTest extends WebTestSupport {
+
+    private static final MediaType PROBLEM_JSON = MediaType.valueOf("application/problem+json");
+
+    @Test
+    @DisplayName("Sin sesión la API responde JSON 401 y nunca redirige al login")
+    void sinSesionRespondeJson401() throws Exception {
+        for (String ruta : List.of("/api/v1/products", "/api/v1/products/1", "/api/v1/alerts",
+                "/api/v1/sales", "/api/v1/movements", "/api/v1/reconciliation", "/api/v1/csrf")) {
+            mvc.perform(get(ruta))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.error").value("no_autenticado"));
+        }
+    }
+
+    @Test
+    @DisplayName("GET /products devuelve la página con stock disponible y estado")
+    void productosConDisponibilidad() throws Exception {
+        Product producto = producto("API-001", "Almendra API", "kg", "10", "1200");
+        Location bodega = ubicacion("Bodega API");
+        recibir(producto, bodega, "LOTE-API-1", "5", clock.today().plusDays(3));
+
+        mvc.perform(get("/api/v1/products").with(user("vendedor").roles("VENTAS")))
+            .andExpect(status().isOk())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+            .andExpect(jsonPath("$.page").value(1))
+            .andExpect(jsonPath("$.total").value(1))
+            .andExpect(jsonPath("$.items", hasSize(1)))
+            .andExpect(jsonPath("$.items[0].sku").value("API-001"))
+            .andExpect(jsonPath("$.items[0].availableStock").value(5.0))
+            .andExpect(jsonPath("$.items[0].physicalStock").value(5.0))
+            .andExpect(jsonPath("$.items[0].status").value("BAJO"));
+    }
+
+    @Test
+    @DisplayName("GET /products/{id} incluye los lotes; un id inexistente devuelve ProblemDetail 404")
+    void detalleDeProductoYNoEncontrado() throws Exception {
+        Product producto = producto("API-002", "Nuez API", "kg", "1", "1500");
+        Location bodega = ubicacion("Bodega detalle");
+        recibir(producto, bodega, "LOTE-API-2", "2", clock.today().plusDays(20));
+
+        mvc.perform(get("/api/v1/products/" + producto.id).with(user("vendedor").roles("VENTAS")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.product.sku").value("API-002"))
+            .andExpect(jsonPath("$.product.availableStock").value(2.0))
+            .andExpect(jsonPath("$.lots", hasSize(1)))
+            .andExpect(jsonPath("$.lots[0].code").value("LOTE-API-2"))
+            .andExpect(jsonPath("$.lots[0].available").value(true));
+
+        mvc.perform(get("/api/v1/products/999999").with(user("vendedor").roles("VENTAS")))
+            .andExpect(status().isNotFound())
+            .andExpect(content().contentTypeCompatibleWith(PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(404))
+            .andExpect(jsonPath("$.error").value("recurso_no_encontrado"))
+            .andExpect(jsonPath("$.title").value("Recurso no encontrado"))
+            .andExpect(jsonPath("$.detail").value("Producto no encontrado."))
+            .andExpect(jsonPath("$.instance").value("/api/v1/products/999999"));
+    }
+
+    @Test
+    @DisplayName("GET /alerts separa stock bajo y vencimientos próximos")
+    void alertasDeStockYVencimiento() throws Exception {
+        Product producto = producto("API-003", "Queso API", "kg", "10", "5000");
+        Location bodega = ubicacion("Bodega alertas");
+        recibir(producto, bodega, "LOTE-API-3", "5", clock.today().plusDays(3));
+
+        mvc.perform(get("/api/v1/alerts").with(user("vendedor").roles("VENTAS")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.today").value(clock.today().toString()))
+            .andExpect(jsonPath("$.lowStock", hasSize(1)))
+            .andExpect(jsonPath("$.lowStock[0].sku").value("API-003"))
+            .andExpect(jsonPath("$.lowStock[0].status").value("BAJO"))
+            .andExpect(jsonPath("$.expiringSoon", hasSize(1)))
+            .andExpect(jsonPath("$.expiringSoon[0].code").value("LOTE-API-3"))
+            .andExpect(jsonPath("$.expiringSoon[0].daysUntilExpiry").value(3))
+            .andExpect(jsonPath("$.expiringSoon[0].expired").value(false));
+    }
+
+    @Test
+    @DisplayName("POST /sales crea la venta, descuenta stock y aparece en /sales y /movements")
+    void crearVentaYConsultarHistorial() throws Exception {
+        Product producto = producto("API-004", "Ciruela API", "kg", "0", "1200");
+        Location bodega = ubicacion("Bodega ventas");
+        recibir(producto, bodega, "LOTE-API-4", "10", clock.today().plusDays(30));
+
+        mvc.perform(post("/api/v1/sales")
+                .with(user("vendedor").roles("VENTAS"))
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(ventaJson(bodega, producto, "2", "EFECTIVO")))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.id").isNumber())
+            .andExpect(jsonPath("$.paymentMethod").value("EFECTIVO"))
+            .andExpect(jsonPath("$.actor").value("vendedor"))
+            .andExpect(jsonPath("$.total").value(2400))
+            .andExpect(jsonPath("$.cancelled").value(false));
+
+        mvc.perform(get("/api/v1/sales").with(user("vendedor").roles("VENTAS")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.total").value(1))
+            .andExpect(jsonPath("$.items[0].total").value(2400));
+
+        mvc.perform(get("/api/v1/movements").with(user("vendedor").roles("VENTAS")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items", hasSize(2)))
+            .andExpect(jsonPath("$.items[0].kind").value("VENTA"))
+            .andExpect(jsonPath("$.items[0].productName").value("Ciruela API"))
+            .andExpect(jsonPath("$.items[0].quantity").value(-2.0));
+
+        BigDecimal existencia = lots.findByProductIdOrderByIdAsc(producto.id).get(0).quantity;
+        assertThat(existencia).isEqualByComparingTo("8");
+    }
+
+    @Test
+    @DisplayName("La venta valida el cuerpo (400), las reglas de negocio (422) y el CSRF (403)")
+    void erroresDeLaVenta() throws Exception {
+        Product producto = producto("API-005", "Pasas API", "kg", "0", "900");
+        Location bodega = ubicacion("Bodega errores");
+
+        mvc.perform(post("/api/v1/sales")
+                .with(user("vendedor").roles("VENTAS"))
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"locationId": %d, "paymentMethod": "EFECTIVO", "items": []}
+                    """.formatted(bodega.id)))
+            .andExpect(status().isBadRequest())
+            .andExpect(content().contentTypeCompatibleWith(PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(400))
+            .andExpect(jsonPath("$.error").value("datos_invalidos"))
+            .andExpect(jsonPath("$.errors", not(empty())));
+
+        mvc.perform(post("/api/v1/sales")
+                .with(user("vendedor").roles("VENTAS"))
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(ventaJson(bodega, producto, "1", "EFECTIVO")))
+            .andExpect(status().isUnprocessableEntity())
+            .andExpect(content().contentTypeCompatibleWith(PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(422))
+            .andExpect(jsonPath("$.error").value("regla_negocio"))
+            .andExpect(jsonPath("$.detail", containsString("Stock insuficiente")));
+
+        mvc.perform(post("/api/v1/sales")
+                .with(user("vendedor").roles("VENTAS"))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(ventaJson(bodega, producto, "1", "EFECTIVO")))
+            .andExpect(status().isForbidden())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+            .andExpect(jsonPath("$.error").value("no_autorizado"));
+
+        assertThat(sales.count()).isZero();
+    }
+
+    @Test
+    @DisplayName("El token CSRF de GET /csrf permite escribir reenviándolo en X-XSRF-TOKEN")
+    void csrfPorCabecera() throws Exception {
+        Product producto = producto("API-006", "Almendra CSRF", "kg", "0", "1000");
+        Location bodega = ubicacion("Bodega CSRF");
+        recibir(producto, bodega, "LOTE-API-6", "4", clock.today().plusDays(30));
+
+        MvcResult resultado = mvc.perform(get("/api/v1/csrf").with(user("vendedor").roles("VENTAS")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.headerName").isNotEmpty())
+            .andExpect(jsonPath("$.token").isNotEmpty())
+            .andReturn();
+
+        String cuerpo = resultado.getResponse().getContentAsString();
+        String cabecera = JsonPath.read(cuerpo, "$.headerName");
+        String token = JsonPath.read(cuerpo, "$.token");
+        MockHttpSession sesion = (MockHttpSession) resultado.getRequest().getSession(false);
+        Cookie cookie = resultado.getResponse().getCookie("XSRF-TOKEN");
+        assertThat(cookie != null || sesion != null)
+            .as("El token debe quedar en la cookie XSRF-TOKEN o en la sesión")
+            .isTrue();
+
+        MockHttpServletRequestBuilder peticion = post("/api/v1/sales")
+            .with(user("vendedor").roles("VENTAS"))
+            .header(cabecera, token)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(ventaJson(bodega, producto, "1", "TARJETA"));
+        if (sesion != null) peticion.session(sesion);
+        if (cookie != null) peticion.cookie(cookie);
+
+        mvc.perform(peticion)
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.paymentMethod").value("TARJETA"));
+    }
+
+    @Test
+    @DisplayName("GET /reconciliation exige ADMIN y detecta un lote sin respaldo en movimientos")
+    void conciliacionDeStock() throws Exception {
+        Product producto = producto("API-007", "Almendra auditoría", "kg", "0", "1000");
+        Location bodega = ubicacion("Bodega auditoría");
+        Lot lote = recibir(producto, bodega, "LOTE-API-7", "10", clock.today().plusDays(30));
+
+        mvc.perform(get("/api/v1/reconciliation").with(user("vendedor").roles("VENTAS")))
+            .andExpect(status().isForbidden())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+            .andExpect(jsonPath("$.error").value("no_autorizado"));
+
+        mvc.perform(get("/api/v1/reconciliation").with(user("admin").roles("ADMIN")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.consistent").value(true))
+            .andExpect(jsonPath("$.checkedLots").value(1))
+            .andExpect(jsonPath("$.discrepancies", empty()));
+
+        // Simula una escritura manual que no dejó su movimiento: la auditoría debe verla.
+        lote.quantity = lote.quantity.add(new BigDecimal("2"));
+        lots.saveAndFlush(lote);
+
+        mvc.perform(get("/api/v1/reconciliation").with(user("admin").roles("ADMIN")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.consistent").value(false))
+            .andExpect(jsonPath("$.checkedLots").value(1))
+            .andExpect(jsonPath("$.discrepancies", hasSize(1)))
+            .andExpect(jsonPath("$.discrepancies[0].lotId").value(lote.id))
+            .andExpect(jsonPath("$.discrepancies[0].lotCode").value("LOTE-API-7"));
+    }
+
+    @Test
+    @DisplayName("OpenAPI 3 está en /v3/api-docs con metadatos y Swagger UI en /swagger-ui.html")
+    void documentacionOpenApi() throws Exception {
+        mvc.perform(get("/v3/api-docs").with(user("vendedor").roles("VENTAS")))
+            .andExpect(status().isOk())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+            .andExpect(jsonPath("$.openapi").value(startsWith("3.")))
+            .andExpect(jsonPath("$.info.title").value("Emporio API"))
+            .andExpect(jsonPath("$.info.version").value("1.0.0"))
+            .andExpect(jsonPath("$.info.description", containsString("Emporio")))
+            .andExpect(jsonPath("$.paths['/api/v1/products']").exists())
+            .andExpect(jsonPath("$.paths['/api/v1/products/{id}']").exists())
+            .andExpect(jsonPath("$.paths['/api/v1/sales']").exists())
+            .andExpect(jsonPath("$.paths['/api/v1/reconciliation']").exists())
+            // paths-to-match deja fuera las pantallas MVC: el contrato es solo /api/v1/**.
+            .andExpect(jsonPath("$.paths['/productos']").doesNotExist())
+            // El token CSRF es un argumento de framework, no un parámetro público.
+            .andExpect(jsonPath("$.paths['/api/v1/csrf'].get.parameters").doesNotExist());
+
+        // La documentación exige sesión: el navegador va al login y un cliente JSON recibe 401.
+        mvc.perform(get("/v3/api-docs"))
+            .andExpect(status().is3xxRedirection())
+            .andExpect(redirectedUrlPattern("**/login"));
+
+        mvc.perform(get("/v3/api-docs").accept(MediaType.APPLICATION_JSON))
+            .andExpect(status().isUnauthorized())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+            .andExpect(jsonPath("$.error").value("no_autenticado"));
+
+        mvc.perform(get("/swagger-ui.html").with(user("vendedor").roles("VENTAS")))
+            .andExpect(status().is3xxRedirection())
+            .andExpect(redirectedUrl("/swagger-ui/index.html"));
+
+        mvc.perform(get("/swagger-ui/index.html").with(user("vendedor").roles("VENTAS")))
+            .andExpect(status().isOk())
+            // Cadena propia de documentación: estilos en línea de Swagger UI permitidos.
+            .andExpect(header().string("Content-Security-Policy", containsString("'unsafe-inline'")))
+            .andExpect(content().string(containsString("Swagger UI")));
+    }
+
+    private static String ventaJson(Location ubicacion, Product producto, String cantidad, String pago) {
+        return """
+            {"locationId": %d, "paymentMethod": "%s",
+             "items": [{"productId": %d, "quantity": %s}]}
+            """.formatted(ubicacion.id, pago, producto.id, cantidad);
+    }
+}
