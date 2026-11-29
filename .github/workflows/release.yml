@@ -42,8 +42,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            Backend/target/emporio-1.0.0.jar \
-            --title "Emporio $GITHUB_REF_NAME" \
-            --generate-notes \
-            --verify-tag
+          # Idempotente: si la release ya existe, se actualiza el jar en vez de fallar.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" Backend/target/emporio-1.0.0.jar --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              Backend/target/emporio-1.0.0.jar \
+              --title "Emporio $GITHUB_REF_NAME" \
+              --generate-notes \
+              --verify-tag
+          fi
