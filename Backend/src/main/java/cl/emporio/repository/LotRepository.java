@@ -40,17 +40,32 @@ public interface LotRepository extends JpaRepository<Lot,Long> {
     @EntityGraph(attributePaths={"product","location"})
     Page<Lot> findByQuantityGreaterThan(BigDecimal quantity, Pageable pageable);
 
-    /** Página de bodega con producto y ubicación resueltos en la consulta. */
+    /**
+     * Página de bodega con producto y ubicación resueltos en la consulta.
+     * Filtra por ubicación, calidad y estado de vencimiento:
+     * {@code VENCIDOS} (antes de hoy), {@code POR_VENCER} (hoy hasta el límite
+     * de alertas) y {@code SIN_FECHA} (sin fecha de vencimiento).
+     */
     @EntityGraph(attributePaths={"product","location"})
     @Query("""
         select l from Lot l
         where l.quantity > 0
           and (:locationId is null or l.location.id = :locationId)
+          and (:quality = '' or l.quality = :quality)
+          and (:expiry = '' or
+               (:expiry = 'VENCIDOS' and l.expiresOn is not null and l.expiresOn < :today)
+               or (:expiry = 'POR_VENCER' and l.expiresOn is not null
+                   and l.expiresOn >= :today and l.expiresOn <= :limit)
+               or (:expiry = 'SIN_FECHA' and l.expiresOn is null))
           and (:q = '' or lower(l.product.name) like :patron escape '!'
                or lower(l.product.sku) like :patron escape '!'
                or lower(l.code) like :patron escape '!')
         """)
     Page<Lot> buscar(@Param("locationId") Long locationId,
+                     @Param("quality") String quality,
+                     @Param("expiry") String expiry,
+                     @Param("today") LocalDate today,
+                     @Param("limit") LocalDate limit,
                      @Param("q") String q,
                      @Param("patron") String patron,
                      Pageable pageable);

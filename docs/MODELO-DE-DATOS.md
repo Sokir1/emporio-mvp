@@ -1,6 +1,6 @@
 # Modelo de datos
 
-Diccionario del esquema de Emporio. La fuente de verdad es [`Backend/src/main/resources/db/migration/V1__inventario.sql`](../Backend/src/main/resources/db/migration/V1__inventario.sql); este documento lo traduce a una tabla legible y señala las reglas que viven en la aplicación. Si hay una diferencia, manda la migración.
+Diccionario del esquema de Emporio. La fuente de verdad es [`Backend/src/main/resources/db/migration/V1__inventario.sql`](../Backend/src/main/resources/db/migration/V1__inventario.sql) y su endurecimiento [`V2__constraints_y_indices.sql`](../Backend/src/main/resources/db/migration/V2__constraints_y_indices.sql); este documento lo traduce a una tabla legible y señala las reglas que viven en la aplicación. Si hay una diferencia, manda la migración.
 
 ## Convenciones
 

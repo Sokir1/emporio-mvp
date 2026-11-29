@@ -6,6 +6,7 @@ import cl.emporio.service.*;
 import cl.emporio.service.command.*;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.*;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.*;
 import java.nio.charset.StandardCharsets;
 
@@ -50,20 +52,23 @@ public class EmporioController {
     }
     @GetMapping("/productos") String products(@RequestParam(defaultValue="") String q,@RequestParam(defaultValue="") String category,@RequestParam(defaultValue="") String status,
         @RequestParam(required=false) Integer page,@RequestParam(required=false) Integer size,@RequestParam(required=false) String orden,Model m) {
-        if (paginar(page,size)) {
-            InventoryQueries.Pagina<InventoryQueries.StockRow> pagina=queries.productos(numero(page),cantidad(size),q,category,status,orden);
-            m.addAttribute("rows",pagina.items()); m.addAttribute("pagina",pagina);
-        } else {
-            List<InventoryQueries.StockRow> rows=queries.stock(q,category,status);
-            m.addAttribute("rows",rows); m.addAttribute("pagina",InventoryQueries.Pagina.unica(rows));
-        }
+        InventoryQueries.Pagina<InventoryQueries.StockRow> pagina=queries.productos(numero(page),cantidad(size),q,category,status,orden);
+        m.addAttribute("rows",pagina.items()); m.addAttribute("pagina",pagina);
         m.addAttribute("q",q); m.addAttribute("category",category); m.addAttribute("status",status); m.addAttribute("orden",orden);
         return page(m,"Productos","products");
     }
-    @GetMapping("/productos/{id}") String detail(@PathVariable Long id,Model m) {
+    @GetMapping("/productos/{id}") String detail(@PathVariable Long id,
+        @RequestParam(defaultValue="") String q,@RequestParam(defaultValue="") String kind,
+        @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate desde,
+        @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate hasta,
+        @RequestParam(required=false) Integer page,@RequestParam(required=false) Integer size,
+        @RequestParam(required=false) String orden,Model m) {
         Product p=products.findById(id).orElseThrow(EmporioController::notFound);
+        InventoryQueries.Pagina<Movement> historial=queries.historialProducto(numero(page),cantidad(size),id,q,kind,desde,hasta,orden);
         m.addAttribute("product",p); m.addAttribute("lots",lots.findByProductIdOrderByIdAsc(id));
-        m.addAttribute("history",movements.findByLotProductIdOrderByIdDesc(id).stream().limit(100).toList());
+        m.addAttribute("history",historial.items()); m.addAttribute("pagina",historial);
+        m.addAttribute("q",q); m.addAttribute("kind",kind); m.addAttribute("desde",desde);
+        m.addAttribute("hasta",hasta); m.addAttribute("orden",orden);
         return page(m,p.name,"product-detail");
     }
     @GetMapping("/productos/nuevo") String newProduct(Model m) {
@@ -99,18 +104,13 @@ public class EmporioController {
         m.addAttribute("locations",locations.findAllByOrderByNameAsc()); m.addAttribute("suppliers",suppliers.findAllByOrderByNameAsc());
     }
     @GetMapping("/bodega") String warehouse(@RequestParam(required=false) Long locationId,@RequestParam(defaultValue="") String q,
+        @RequestParam(defaultValue="") String quality,@RequestParam(defaultValue="") String expiry,
         @RequestParam(required=false) Integer page,@RequestParam(required=false) Integer size,@RequestParam(required=false) String orden,Model m) {
-        if (paginar(page,size)) {
-            InventoryQueries.Pagina<Lot> pagina=queries.lotes(numero(page),cantidad(size),locationId,q,orden);
-            m.addAttribute("lots",pagina.items()); m.addAttribute("pagina",pagina);
-        } else {
-            String search=q.toLowerCase(Locale.ROOT);
-            List<Lot> ls=queries.positiveLots().stream().filter(l->locationId==null || Objects.equals(l.location.id,locationId))
-                .filter(l->(l.product.name+" "+l.product.sku+" "+l.code).toLowerCase(Locale.ROOT).contains(search)).toList();
-            m.addAttribute("lots",ls); m.addAttribute("pagina",InventoryQueries.Pagina.unica(ls));
-        }
+        InventoryQueries.Pagina<Lot> pagina=queries.lotes(numero(page),cantidad(size),locationId,q,quality,expiry,orden);
+        m.addAttribute("lots",pagina.items()); m.addAttribute("pagina",pagina);
         m.addAttribute("locations",locations.findAllByOrderByNameAsc()); m.addAttribute("locationId",locationId);
-        m.addAttribute("q",q); m.addAttribute("orden",orden);
+        m.addAttribute("q",q); m.addAttribute("quality",quality); m.addAttribute("expiry",expiry);
+        m.addAttribute("orden",orden);
         return page(m,"Bodega","warehouse");
     }
     @PostMapping("/bodega/trasladar") String transfer(@RequestParam Long lotId,@RequestParam Long destinationId,@RequestParam BigDecimal quantity,@RequestParam String reason,Authentication a,RedirectAttributes f) {
@@ -127,30 +127,25 @@ public class EmporioController {
         m.addAttribute("expiring",queries.expiryLots()); return page(m,"Alertas","alerts");
     }
     @GetMapping("/movimientos") String movements(@RequestParam(defaultValue="") String q,@RequestParam(defaultValue="") String kind,
+        @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate desde,
+        @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate hasta,
         @RequestParam(required=false) Integer page,@RequestParam(required=false) Integer size,@RequestParam(required=false) String orden,Model m) {
-        if (paginar(page,size)) {
-            InventoryQueries.Pagina<Movement> pagina=queries.movimientos(numero(page),cantidad(size),q,kind,orden);
-            m.addAttribute("movements",pagina.items()); m.addAttribute("pagina",pagina);
-        } else {
-            String search=q.toLowerCase(Locale.ROOT);
-            List<Movement> lista=movements.findTop200ByOrderByIdDesc().stream()
-                .filter(v -> (v.lot.product.name+" "+v.lot.code+" "+v.actor+" "+v.reason).toLowerCase(Locale.ROOT).contains(search))
-                .filter(v -> kind.isBlank() || v.kind.equals(kind)).toList();
-            m.addAttribute("movements",lista); m.addAttribute("pagina",InventoryQueries.Pagina.unica(lista));
-        }
-        m.addAttribute("q",q); m.addAttribute("kind",kind); m.addAttribute("orden",orden);
+        InventoryQueries.Pagina<Movement> pagina=queries.movimientos(numero(page),cantidad(size),q,kind,desde,hasta,orden);
+        m.addAttribute("movements",pagina.items()); m.addAttribute("pagina",pagina);
+        m.addAttribute("q",q); m.addAttribute("kind",kind); m.addAttribute("desde",desde);
+        m.addAttribute("hasta",hasta); m.addAttribute("orden",orden);
         return page(m,"Movimientos","movements");
     }
-    @GetMapping("/ventas") String sales(@RequestParam(required=false) Integer page,@RequestParam(required=false) Integer size,
+    @GetMapping("/ventas") String sales(@RequestParam(defaultValue="") String q,@RequestParam(defaultValue="") String status,
+        @RequestParam(defaultValue="") String payment,
+        @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate desde,
+        @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate hasta,
+        @RequestParam(required=false) Integer page,@RequestParam(required=false) Integer size,
         @RequestParam(required=false) String orden,Model m) {
-        if (paginar(page,size)) {
-            InventoryQueries.Pagina<Sale> pagina=queries.ventas(numero(page),cantidad(size),orden);
-            m.addAttribute("sales",pagina.items()); m.addAttribute("pagina",pagina);
-        } else {
-            List<Sale> lista=sales.findTop100ByOrderByIdDesc();
-            m.addAttribute("sales",lista); m.addAttribute("pagina",InventoryQueries.Pagina.unica(lista));
-        }
-        m.addAttribute("orden",orden);
+        InventoryQueries.Pagina<Sale> pagina=queries.ventas(numero(page),cantidad(size),q,status,payment,desde,hasta,orden);
+        m.addAttribute("sales",pagina.items()); m.addAttribute("pagina",pagina);
+        m.addAttribute("q",q); m.addAttribute("status",status); m.addAttribute("payment",payment);
+        m.addAttribute("desde",desde); m.addAttribute("hasta",hasta); m.addAttribute("orden",orden);
         return page(m,"Ventas","sales");
     }
     @GetMapping("/ventas/nueva") String newSale(Model m,HttpSession session) {
@@ -223,7 +218,6 @@ public class EmporioController {
         if (s.stripLeading().matches("^[=+@-].*")) s="'"+s;
         return "\""+s.replace("\"","\"\"").replace('\r',' ').replace('\n',' ')+"\"";
     }
-    private static boolean paginar(Integer page,Integer size) { return page!=null || size!=null; }
     private static int numero(Integer page) { return page==null || page<1 ? 1 : page; }
     private static int cantidad(Integer size) { return size==null || size<1 ? 20 : Math.min(100,size); }
     private static String page(Model m,String title,String view) { m.addAttribute("title",title); return view; }

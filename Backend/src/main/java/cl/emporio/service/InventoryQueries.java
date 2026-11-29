@@ -53,7 +53,7 @@ public class InventoryQueries {
         static final Resumen VACIO = new Resumen(BigDecimal.ZERO,BigDecimal.ZERO,BigDecimal.ZERO,BigDecimal.ZERO,null);
     }
 
-    /** Catálogo completo (compatibilidad con la pantalla y el CSV sin paginar). */
+    /** Catálogo completo (reporte CSV y métricas que necesitan todos los productos). */
     public List<StockRow> stock(String search,String category,String status) {
         String q=normalizar(search);
         String cat=texto(category);
@@ -83,25 +83,62 @@ public class InventoryQueries {
         Page<Product> pagina=sinFiltros ? products.findByActiveTrue(solicitud)
             : products.buscar(!archivados,cat,q,patron(q),archivados ? "" : estado(status),
                 clock.today(),solicitud);
+        if (fueraDeRango(pagina)) {
+            PageRequest ultima=solicitud.withPage(pagina.getTotalPages()-1);
+            pagina=sinFiltros ? products.findByActiveTrue(ultima)
+                : products.buscar(!archivados,cat,q,patron(q),archivados ? "" : estado(status),
+                    clock.today(),ultima);
+        }
         return new Pagina<>(filasDeStock(pagina.getContent()),pagina.getNumber()+1,
             pagina.getSize(),pagina.getTotalElements(),Math.max(1,pagina.getTotalPages()));
     }
 
     public Pagina<Sale> ventas(int page,int size) { return ventas(page,size,null); }
     public Pagina<Sale> ventas(int page,int size,String orden) {
-        return Pagina.de(sales.findAll(PageRequest.of(indice(page),tamano(size),ordenVentas(orden))));
+        return ventas(page,size,"","","",null,null,orden);
+    }
+
+    /**
+     * Ventas paginadas y filtradas en SQL. {@code search} busca por
+     * responsable, medio de pago o número de venta; {@code desde}/{@code hasta}
+     * son fechas inclusivas (se convierten a un rango semiabierto).
+     */
+    public Pagina<Sale> ventas(int page,int size,String search,String status,String payment,
+            LocalDate desde,LocalDate hasta,String orden) {
+        String q=normalizar(search);
+        Long saleId=identificador(q);
+        PageRequest solicitud=PageRequest.of(indice(page),tamano(size),ordenVentas(orden));
+        Page<Sale> pagina=sales.buscar(saleId,q,patron(q),estadoVenta(status),pago(payment),
+            inicioDia(desde),finDia(hasta),solicitud);
+        if (fueraDeRango(pagina)) {
+            pagina=sales.buscar(saleId,q,patron(q),estadoVenta(status),pago(payment),
+                inicioDia(desde),finDia(hasta),solicitud.withPage(pagina.getTotalPages()-1));
+        }
+        return Pagina.de(pagina);
     }
 
     public Pagina<Movement> movimientos(int page,int size,String search,String kind) {
         return movimientos(page,size,search,kind,null);
     }
     public Pagina<Movement> movimientos(int page,int size,String search,String kind,String orden) {
+        return movimientos(page,size,search,kind,null,null,orden);
+    }
+
+    /**
+     * Historial general paginado. Sin filtros usa dos fases (IDs de la página
+     * y luego las filas con sus relaciones) para no ordenar todo el historial
+     * con joins; con filtros la consulta se resuelve completamente en SQL.
+     */
+    public Pagina<Movement> movimientos(int page,int size,String search,String kind,
+            LocalDate desde,LocalDate hasta,String orden) {
         String q=normalizar(search);
-        String filtro=texto(kind);
+        String filtro=texto(kind).toUpperCase(Locale.ROOT);
         PageRequest solicitud=PageRequest.of(indice(page),tamano(size),ordenMovimientos(orden));
-        if (q.isEmpty() && filtro.isEmpty()) {
-            // Dos fases: IDs ordenados (sin joins) y luego las filas de la página.
+        if (q.isEmpty() && filtro.isEmpty() && desde==null && hasta==null) {
             Page<Long> ids=movements.findIds(solicitud);
+            if (fueraDeRango(ids)) {
+                ids=movements.findIds(solicitud.withPage(ids.getTotalPages()-1));
+            }
             if (ids.isEmpty()) {
                 return new Pagina<>(List.of(),ids.getNumber()+1,ids.getSize(),ids.getTotalElements(),
                     Math.max(1,ids.getTotalPages()));
@@ -116,18 +153,58 @@ public class InventoryQueries {
             return new Pagina<>(items,ids.getNumber()+1,ids.getSize(),ids.getTotalElements(),
                 Math.max(1,ids.getTotalPages()));
         }
-        return Pagina.de(movements.buscar(q,patron(q),filtro,solicitud));
+        Page<Movement> pagina=movements.buscar(null,q,patron(q),filtro,inicioDia(desde),finDia(hasta),solicitud);
+        if (fueraDeRango(pagina)) {
+            pagina=movements.buscar(null,q,patron(q),filtro,inicioDia(desde),finDia(hasta),
+                solicitud.withPage(pagina.getTotalPages()-1));
+        }
+        return Pagina.de(pagina);
+    }
+
+    /**
+     * Historial paginado de un producto. El filtro por producto se aplica en
+     * SQL, junto con la búsqueda, el tipo y el rango de fechas.
+     */
+    public Pagina<Movement> historialProducto(int page,int size,Long productId,String search,
+            String kind,LocalDate desde,LocalDate hasta,String orden) {
+        String q=normalizar(search);
+        String filtro=texto(kind).toUpperCase(Locale.ROOT);
+        PageRequest solicitud=PageRequest.of(indice(page),tamano(size),ordenMovimientos(orden));
+        Page<Movement> pagina=movements.buscar(productId,q,patron(q),filtro,inicioDia(desde),
+            finDia(hasta),solicitud);
+        if (fueraDeRango(pagina)) {
+            pagina=movements.buscar(productId,q,patron(q),filtro,inicioDia(desde),finDia(hasta),
+                solicitud.withPage(pagina.getTotalPages()-1));
+        }
+        return Pagina.de(pagina);
     }
 
     public Pagina<Lot> lotes(int page,int size,Long locationId,String search) {
         return lotes(page,size,locationId,search,null);
     }
     public Pagina<Lot> lotes(int page,int size,Long locationId,String search,String orden) {
+        return lotes(page,size,locationId,search,"","",orden);
+    }
+
+    /**
+     * Bodega paginada con filtros de ubicación, calidad y vencimiento. El
+     * camino sin filtros evita joins y usa el índice de cantidad.
+     */
+    public Pagina<Lot> lotes(int page,int size,Long locationId,String search,String quality,
+            String expiry,String orden) {
         String q=normalizar(search);
+        String cal=calidad(quality);
+        String ven=vencimiento(expiry);
         PageRequest solicitud=PageRequest.of(indice(page),tamano(size),ordenLotes(orden));
-        Page<Lot> pagina=locationId==null && q.isEmpty()
+        Page<Lot> pagina=locationId==null && cal.isEmpty() && ven.isEmpty() && q.isEmpty()
             ? lots.findByQuantityGreaterThan(BigDecimal.ZERO,solicitud)
-            : lots.buscar(locationId,q,patron(q),solicitud);
+            : lots.buscar(locationId,cal,ven,clock.today(),clock.today().plusDays(14),q,patron(q),solicitud);
+        if (fueraDeRango(pagina)) {
+            PageRequest ultima=solicitud.withPage(pagina.getTotalPages()-1);
+            pagina=locationId==null && cal.isEmpty() && ven.isEmpty() && q.isEmpty()
+                ? lots.findByQuantityGreaterThan(BigDecimal.ZERO,ultima)
+                : lots.buscar(locationId,cal,ven,clock.today(),clock.today().plusDays(14),q,patron(q),ultima);
+        }
         return Pagina.de(pagina);
     }
 
@@ -228,8 +305,34 @@ public class InventoryQueries {
 
     private static int tamano(int size) { return size<1 ? 20 : Math.min(100,size); }
 
+    /** Una página pedida más allá del final se sirve como la última página real. */
+    private static boolean fueraDeRango(Page<?> pagina) {
+        return pagina.getTotalPages()>0 && pagina.getNumber()>=pagina.getTotalPages();
+    }
+
+    private static LocalDateTime inicioDia(LocalDate fecha) {
+        return fecha==null ? null : fecha.atStartOfDay();
+    }
+
+    /** Extremo superior semiabierto: incluye todo el día {@code fecha}. */
+    private static LocalDateTime finDia(LocalDate fecha) {
+        return fecha==null ? null : fecha.plusDays(1).atStartOfDay();
+    }
+
     private static String normalizar(String valor) {
         return valor==null ? "" : valor.trim().toLowerCase(Locale.ROOT);
+    }
+
+    /** Búsqueda exacta por número de venta cuando el texto es solo dígitos. */
+    private static Long identificador(String valor) {
+        if (valor==null || valor.isEmpty() || valor.length()>18 || !valor.chars().allMatch(Character::isDigit)) {
+            return null;
+        }
+        try {
+            return Long.valueOf(valor);
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     private static String texto(String valor) { return valor==null ? "" : valor.trim(); }
@@ -237,6 +340,33 @@ public class InventoryQueries {
     private static boolean esArchivado(String status) { return "ARCHIVADO".equalsIgnoreCase(texto(status)); }
 
     private static String estado(String status) { return texto(status).toUpperCase(Locale.ROOT); }
+
+    private static String estadoVenta(String status) {
+        return switch (texto(status).toUpperCase(Locale.ROOT)) {
+            case "ANULADA" -> "ANULADA";
+            case "REGISTRADA" -> "REGISTRADA";
+            default -> "";
+        };
+    }
+
+    private static String pago(String value) {
+        String pago=texto(value).toUpperCase(Locale.ROOT);
+        return Set.of("EFECTIVO","TARJETA","TRANSFERENCIA").contains(pago) ? pago : "";
+    }
+
+    private static String calidad(String value) {
+        String calidad=texto(value).toUpperCase(Locale.ROOT);
+        return "APTO".equals(calidad) || "RETENIDO".equals(calidad) ? calidad : "";
+    }
+
+    private static String vencimiento(String value) {
+        return switch (texto(value).toUpperCase(Locale.ROOT)) {
+            case "VENCIDOS" -> "VENCIDOS";
+            case "POR_VENCER" -> "POR_VENCER";
+            case "SIN_FECHA" -> "SIN_FECHA";
+            default -> "";
+        };
+    }
 
     /** Patrón LIKE con escape para que % y _ se busquen como texto literal. */
     private static String patron(String busqueda) {

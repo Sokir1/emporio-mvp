@@ -169,7 +169,7 @@ docker compose down -v   # destructivo: borra la base
 docker compose logs app | Select-String 'Flyway|Migrating|Successfully applied'
 ```
 
-Debes ver la migración `V1__inventario.sql` y un mensaje de esquema al día. Si
+Debes ver las migraciones `V1__inventario.sql` y `V2__constraints_y_indices.sql` y un mensaje de esquema al día. Si
 la aplicación no arranca, `docker compose logs app` muestra el error real.
 
 Flyway emite un `WARN` del tipo *Flyway upgrade recommended: MariaDB 11.4 is

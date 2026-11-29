@@ -170,7 +170,7 @@ Las pruebas de integración etiquetadas `mariadb-it` corren aparte con Testconta
 | --- | --- |
 | `Backend/` | Proyecto Spring Boot: configuración, controladores MVC, API REST, servicios, entidades, repositorios y migraciones Flyway |
 | `Backend/src/main/java/cl/emporio/api/` | API versionada `/api/v1`: controlador, DTOs, errores RFC 7807, conciliación y configuración OpenAPI |
-| `Backend/src/main/resources/db/migration/` | Migraciones versionadas del esquema (`V1__inventario.sql`, `V2__indices_y_paginacion.sql`) |
+| `Backend/src/main/resources/db/migration/` | Migraciones versionadas del esquema (`V1__inventario.sql`, `V2__indices_y_paginacion.sql` y `V3__constraints_y_indices.sql`) |
 | `Frontend/` | 18 plantillas Thymeleaf, CSS, JavaScript y la marca SVG |
 | `Escritorio/` | Código C# de Windows Forms + WebView2, abridores y scripts de arranque, respaldo y parada |
 | `verification/` | Módulo Maven independiente que compila las fuentes de `Backend` y ejecuta las pruebas del sistema sobre H2 o MariaDB |
@@ -184,7 +184,7 @@ Las pruebas de integración etiquetadas `mariadb-it` corren aparte con Testconta
 
 - Las ventas son **registros internos**: no emiten boletas ni facturas del SII. El sistema no es un punto de venta fiscal.
 - No integra balanzas, códigos de barras, órdenes de compra ni devoluciones parciales. La anulación devuelve la venta completa a sus lotes originales.
-- Las pantallas web mantienen topes de registros (ventas: últimos 100; movimientos: últimos 200; historial de producto: últimos 100). La API `/api/v1` sí pagina y filtra en SQL con `page`/`size`.
+- Ventas, movimientos, bodega, productos e historial de producto están paginados en SQL (20 registros por página, máximo 100) y aceptan filtros por texto, fecha, estado, tipo, calidad o ubicación según la pantalla; la API `/api/v1` usa `page`/`size` sobre las mismas consultas. La exportación CSV y las métricas del tablero siguen resolviéndose sobre el catálogo completo.
 - La API REST cubre consulta, venta y conciliación; la administración de catálogo, bodega y usuarios se hace por la web.
 - Una instalación atiende un negocio; las ubicaciones son lugares de bodega, no sucursales. Los roles disponibles son `ADMIN` y `VENTAS`.
 - La observabilidad es opcional: el perfil `observability` levanta Prometheus y Grafana; sin él no hay tablero y el health público solo informa `status`. Las alertas son de pantalla (reposición y vencimiento), sin notificaciones externas.

@@ -95,7 +95,7 @@ class InventoryTest {
         assertThatThrownBy(() -> inventory.adjust(new AdjustStockCommand(lot.id,n("0")," ","admin"))).isInstanceOf(BusinessException.class);
         inventory.adjust(new AdjustStockCommand(lot.id,n("1.5"),"Merma identificada","admin"));
         assertThat(lots.findById(lot.id).orElseThrow().quantity).isEqualByComparingTo("1.5");
-        assertThat(movements.findTop200ByOrderByIdDesc().get(0).quantity).isEqualByComparingTo("-1.5");
+        assertThat(movements.findByLotProductIdOrderByIdDesc(product.id).get(0).quantity).isEqualByComparingTo("-1.5");
     }
     @Test void cancellationRestoresOriginalLotsExactlyOnce() {
         Lot lot=receipt("DEV","3",null); Sale sale=sell("1.25");

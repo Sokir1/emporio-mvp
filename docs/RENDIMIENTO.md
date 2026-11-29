@@ -24,22 +24,24 @@ trayendo cientos de filas y decenas de consultas por render.
 
 | Área | Antes | Ahora |
 | --- | --- | --- |
-| Ventas | `findTop100ByOrderByIdDesc()` fijo | `Page<Sale>` con `page`/`size`; sin parámetros conserva las últimas 100 |
-| Movimientos | `findTop200ByOrderByIdDesc()` + filtros Java | Dos fases: IDs de la página (sin joins) + filas de esa página con `@EntityGraph`; sin parámetros conserva el comportamiento anterior |
+| Ventas | `findTop100ByOrderByIdDesc()` fijo | `Page<Sale>` con `page`/`size` y filtros SQL por texto, estado, medio de pago y rango de fechas; sin parámetros usa 20 por página |
+| Movimientos | `findTop200ByOrderByIdDesc()` + filtros Java | Dos fases para el listado sin filtros: IDs de la página (sin joins) + filas de esa página con `@EntityGraph`; con filtros (texto, tipo, fechas, producto) una consulta paginada en SQL |
 | Productos | `findAll()` de productos y lotes + agrupación Java | `Page<Product>` filtrada en SQL y una consulta agregada por página para el stock |
 | Bodega | `findAllByOrderByIdDesc()` + filtro Java | `Page<Lot>` con filtros SQL y `@EntityGraph(product, location)` |
 | Alertas de vencimiento | cargaba todos los lotes positivos y filtraba | `findExpiring(limit)` con `quantity > 0` y `expires_on <= :limit` |
 | Valor de inventario | recorría todos los lotes | `sum(quantity * unit_cost)` en una consulta |
 | Tablero semanal | cargaba todas las ventas | ventana de 7 días, solo no anuladas |
 
-Las plantillas existentes no se modificaron: siguen recibiendo `rows`, `sales`,
-`movements` y `lots`. Además, el controlador agrega siempre el atributo
-`pagina` con el contrato de la sección 4.
+Las plantillas de listado reciben `rows`, `sales`, `movements`, `lots` y el
+atributo `pagina` con el contrato de la sección 4; además incorporan controles
+accesibles de página y conservan los filtros activos en los enlaces.
 
-## 3. Índices agregados (`V2__indices_y_paginacion.sql`)
+## 3. Restricciones e índices agregados (`V2__constraints_y_indices.sql`)
 
-La migración es aditiva e idempotente (`CREATE INDEX IF NOT EXISTS`, soportado
-por MariaDB 11.4 y H2 2.x). Los comentarios de cada índice están en el SQL.
+La migración es aditiva. Los índices usan `CREATE INDEX IF NOT EXISTS`
+(soportado por MariaDB 11.4 y H2 2.x) y los `CHECK` se aplican una sola vez
+porque Flyway versiona la migración. Los comentarios de cada objeto están en el
+SQL.
 
 | Índice | Columnas | Consulta que acelera |
 | --- | --- | --- |
@@ -50,13 +52,23 @@ por MariaDB 11.4 y H2 2.x). Los comentarios de cada índice están en el SQL.
 | `ix_movement_created_desc` | `movements(created_at DESC)` | Orden explícito `orden=fecha` y reportes por fecha |
 | `ix_movement_lot` | `movements(lot_id)` | Historial por producto/lote: `where lot_id = ?` |
 | `ix_product_active_name` | `products(active, name)` | Catálogo activo ordenado por nombre |
-| `ix_sale_cancelled_created` | `sales(cancelled, created_at)` | Resumen semanal que excluye anuladas |
+| `ix_sale_cancelled_created` | `sales(cancelled, created_at)` | Resumen semanal que excluye anuladas y filtro por estado |
+| `ix_lot_fefo_completo` | `lots(product_id, location_id, quality, expires_on, received_on, id)` | Selección FEFO completa: producto, ubicación y calidad, ordenada por vencimiento y recepción |
+| `ix_lot_quality_expiry` | `lots(quality, expires_on)` | Filtros de bodega por calidad y vencimiento |
+| `ix_sale_payment_created` | `sales(payment_method, created_at DESC)` | Historial de ventas filtrado por medio de pago |
+| `ix_movement_kind_created` | `movements(kind, created_at DESC)` | Historial filtrado por tipo de movimiento |
 
-Verificación real: la migración se aplicó sobre **MariaDB 11.4.14** vía Flyway
-(`Successfully applied 2 migrations ... now at version v2`) y el mismo archivo
-se ejecutó dos veces seguidas sobre **H2 2.5.252** en modo MariaDB sin errores.
-Los índices de MariaDB quedaron creados (consulta a
-`information_schema.statistics`): 8 índices nuevos además de los de V1.
+V2 también agrega los `CHECK` que faltaban para `products.category`,
+`sales.payment_method` y `movements.kind`; las reglas numéricas y de dominio
+restantes ya existían en V1. `SqlConstraintsTest` aplica los dos archivos con Flyway sobre H2 en modo
+MariaDB y comprueba los rechazos y el orden de columnas de los índices.
+
+Verificación automatizada: `SqlConstraintsTest` aplica V1 y V2 con Flyway sobre
+**H2 2.3** en modo MariaDB, comprueba que los `CHECK` rechacen datos inválidos y
+consulta `information_schema.index_columns` para validar el orden de columnas
+del índice FEFO y de los índices de historial. `MariaDbSmokeIT` conserva la
+verificación contra MariaDB real (Testcontainers) cuando se ejecuta con la
+etiqueta `mariadb-it`.
 
 ## 4. Paginación
 
@@ -68,10 +80,15 @@ Los índices de MariaDB quedaron creados (consulta a
 Métodos nuevos:
 
 ```java
-Pagina<Sale>      ventas(int page, int size, String orden)
-Pagina<Movement>  movimientos(int page, int size, String search, String kind, String orden)
+Pagina<Sale>      ventas(int page, int size, String search, String status, String payment,
+                         LocalDate desde, LocalDate hasta, String orden)
+Pagina<Movement>  movimientos(int page, int size, String search, String kind,
+                              LocalDate desde, LocalDate hasta, String orden)
+Pagina<Movement>  historialProducto(int page, int size, Long productId, String search,
+                                    String kind, LocalDate desde, LocalDate hasta, String orden)
 Pagina<StockRow>  productos(int page, int size, String search, String category, String status, String orden)
-Pagina<Lot>       lotes(int page, int size, Long locationId, String search, String orden)
+Pagina<Lot>       lotes(int page, int size, Long locationId, String search,
+                        String quality, String expiry, String orden)
 ```
 
 Reglas:
@@ -84,18 +101,21 @@ Reglas:
   - movimientos: `recientes` (id DESC), `antiguos`, `fecha`, `tipo`;
   - productos: `nombre`, `precio`, `categoria`, `minimo`;
   - bodega: `reciente` (id DESC), `vencimiento`, `cantidad`.
-- **Compatibilidad**: sin `page` ni `size` se ejecuta el camino anterior
-  (ventas 100, movimientos 200, productos/bodega completos) y `pagina` queda
-  como una única página con esos elementos. Con cualquiera de los dos
-  parámetros se activa la paginación real.
+- **Siempre paginado**: sin `page`/`size` se usa la página 1 con 20 filas. Una
+  página pedida más allá del final se sirve como la última página real.
+- **Filtros**: ventas (`q`, `status`, `payment`, `desde`, `hasta`), movimientos
+  (`q`, `kind`, `desde`, `hasta`), productos (`q`, `category`, `status`),
+  bodega (`q`, `locationId`, `quality`, `expiry`) e historial de producto
+  (`q`, `kind`, `desde`, `hasta`). El rango de fechas es inclusivo por día.
 
 Ejemplos:
 
 ```text
-/ventas?page=1&size=20
+/ventas?page=1&size=20&status=REGISTRADA&desde=2026-01-01&hasta=2026-01-31
 /movimientos?page=2&size=25&q=queso&kind=VENTA&orden=fecha
 /productos?page=1&size=20&category=Quesos&status=BAJO
-/bodega?page=1&size=20&locationId=2&orden=vencimiento
+/bodega?page=1&size=20&locationId=2&quality=APTO&expiry=POR_VENCER
+/productos/7?page=1&size=20&kind=VENTA
 ```
 
 ## 5. N+1 y conteo de consultas
@@ -200,11 +220,12 @@ En esta corrida Flyway aplicó V1 y V2 y el esquema validó con
 
 - No se modificó `InventoryService` ni sus firmas. Las consultas nuevas viven
   en `InventoryQueries`/repositorios.
-- No se modificaron plantillas, `poms` ni `.github`.
+- Las plantillas de listado incorporan los controles de página y filtros; no se
+  modificaron los `poms` ni `.github`.
 - H2 usa `ddl-auto=create-drop` en el perfil de tests; la migración V2 se
   verifica contra MariaDB real y su sintaxis se ejecutó también sobre H2.
 - Las consultas usan solo SQL/JPQL compatible con MariaDB 11.4 y H2: `case`,
   `sum`, `count`, `group by`, `coalesce`, `lower`, `like ... escape '!'`, sin
   `group_concat` ni funciones exclusivas.
-- El camino sin paginar conserva los límites anteriores para no cambiar el
-  HTML ni las expectativas de las pruebas existentes.
+- La lectura sin paginar se conserva únicamente en `queries.stock()` para el
+  CSV y las métricas del tablero; los listados ya no cargan el historial completo.
