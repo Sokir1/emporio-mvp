@@ -97,6 +97,14 @@ el proyecto usa versionado semántico. Cada versión publicada corresponde a un 
 
 ### Corregido
 
+- El contenedor `app` quedaba al borde del OOM kill: `JAVA_TOOL_OPTIONS` fijaba
+  el heap al 70 % de los 512 MB de `mem_limit` y `.env.example` lo subía al 75 %,
+  así que la JVM comprometía ~284 MB de heap sobre un conjunto vivo de ~95 MB y
+  el RSS medido llegaba a **505 MiB (98 %)**. Ahora la imagen fija
+  `-XX:MaxRAMPercentage=35.0 -XX:InitialRAMPercentage=10.0
+  -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=64m` y `JAVA_OPTS` deja de
+  repetir los porcentajes (la línea de comandos gana sobre `JAVA_TOOL_OPTIONS`);
+  medido en el smoke: **388 MiB de RSS (76 %)** con tráfico autenticado.
 - Hallazgos de SpotBugs en `cl.emporio.api` (exposición de listas mutables);
   quedaron resueltos con copias inmutables y se documentaron en
   `Backend/spotbugs-exclude.xml` solo los falsos positivos justificados.

@@ -30,11 +30,19 @@ COPY --from=build --chown=emporio:emporio /src/Backend/target/emporio-*.jar /app
 # 127.0.0.1 por defecto y entonces el puerto publicado no respondería.
 ENV APP_HOST=0.0.0.0
 ENV APP_PORT=8080
-# JAVA_TOOL_OPTIONS lo aplica la JVM antes del comando de arranque: el heap
-# máximo queda en 70 % de la RAM del contenedor (compose limita `app` a 512m),
-# en lugar del 25 % que usaría la JVM si ignorara el límite del contenedor.
-ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=70.0"
-ENV JAVA_OPTS="-XX:InitialRAMPercentage=25.0 -XX:+ExitOnOutOfMemoryError"
+# JAVA_TOOL_OPTIONS lo aplica la JVM antes del comando de arranque y concentra
+# todo el dimensionado de memoria. Con `mem_limit: 512m` en compose, el 35 % son
+# ~179 MB de heap; el otro 65 % cubre Metaspace, code cache, pilas de hilos y las
+# estructuras del recolector. Medido en el smoke de RC1: ~388 MiB de RSS reales
+# (76 % del límite). Con el 70 % anterior la JVM comprometía ~284 MB de heap y el
+# contenedor quedaba en ~505 MiB (98 %): al borde del OOM kill.
+# Los topes de Metaspace y code cache impiden que el JIT y las clases generadas
+# se coman el margen que el contenedor no puede recuperar.
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=35.0 -XX:InitialRAMPercentage=10.0 -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=64m"
+# JAVA_OPTS queda solo con opciones que no dependen del tamaño: si repitiera
+# -XX:MaxRAMPercentage, la línea de comandos gana sobre JAVA_TOOL_OPTIONS y el
+# límite del contenedor dejaría de respetarse.
+ENV JAVA_OPTS="-XX:+ExitOnOutOfMemoryError"
 
 USER emporio
 EXPOSE 8080

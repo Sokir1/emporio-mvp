@@ -69,8 +69,10 @@ Para detener sin borrar datos:
 - El `pom.xml` fija Java 21 tanto para compilar como para ejecutar.
 - La aplicación incluye Spring Boot Actuator: el `HEALTHCHECK` consulta
   `/actuator/health`, que es público y responde 200 con `{"status":"UP"}`.
-  La imagen fija `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=70.0` para que la JVM
-  respete el límite de memoria del contenedor.
+  La imagen fija
+  `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=35.0 -XX:InitialRAMPercentage=10.0 -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=64m`
+  para que la JVM respete el límite de memoria del contenedor y deje margen
+  para lo que no es heap (ver «Límites de recursos y logs»).
 - MariaDB no publica puertos al anfitrión: solo la aplicación, dentro de la red
   interna de Compose, puede conectarse al puerto 3306.
 - Los datos persisten en el volumen `emporio_db-data`. `down` lo conserva;
@@ -91,7 +93,7 @@ producción exige las tres claves secretas y falla si no están definidas.
 | `MARIADB_USER` | No | `emporio_app` | Usuario de la aplicación en MariaDB. |
 | `MARIADB_PASSWORD` | Sí | `emporio_app_dev` (solo desarrollo) | Clave de ese usuario. La aplicación la recibe como `DB_PASSWORD`. |
 | `MARIADB_ROOT_PASSWORD` | Sí | `emporio_root_dev` (solo desarrollo) | Clave de root de MariaDB. Solo para administración, respaldos y restauración. |
-| `JAVA_OPTS` | No | `-XX:InitialRAMPercentage=25.0 -XX:+ExitOnOutOfMemoryError` | Opciones extra de la JVM. El heap máximo (70 %) lo fija `JAVA_TOOL_OPTIONS` en la imagen. |
+| `JAVA_OPTS` | No | `-XX:+ExitOnOutOfMemoryError` | Opciones extra de la JVM que no dependen del tamaño. El heap (35 %) y los topes de Metaspace y code cache los fija `JAVA_TOOL_OPTIONS` en la imagen; no repitas `-XX:MaxRAMPercentage` aquí, porque la línea de comandos gana y el límite del contenedor dejaría de respetarse. |
 
 La aplicación también lee `DB_URL`, `DB_USER` y `DB_PASSWORD`, pero Compose los
 fija de forma coherente con MariaDB: `DB_URL=jdbc:mariadb://db:3306/emporio`,
@@ -313,9 +315,15 @@ services:
       options: { max-size: "10m", max-file: "3" }
 ```
 
-Con `JAVA_TOOL_OPTIONS` al 70 % de la memoria del contenedor, 512 MB dejan unos
-358 MB para el heap. No bajes de 256 MB para la aplicación. Programa respaldos
-automáticos y prueba la restauración antes de depender de ellos.
+Con `JAVA_TOOL_OPTIONS` al 35 % de la memoria del contenedor, 512 MB dejan unos
+179 MB para el heap y el resto queda para Metaspace, code cache, pilas de hilos y
+estructuras del recolector. En el smoke de RC1 (MariaDB 11.4 + Compose) el
+contenedor `app` midió **388 MiB de RSS** con tráfico autenticado (76 % del
+límite); con el 70 % anterior medía **505 MiB (98 %)** y cualquier ráfaga lo
+habría llevado al OOM kill. No bajes el `mem_limit` de la aplicación por debajo
+de 512 MB ni subas el heap sin contar el ~140 MB que ocupan Metaspace y code
+cache. Programa respaldos automáticos y prueba la restauración antes de depender
+de ellos.
 
 ## Problemas frecuentes
 

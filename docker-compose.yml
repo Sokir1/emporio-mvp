@@ -50,10 +50,12 @@ services:
       DB_PASSWORD: ${MARIADB_PASSWORD:-emporio_app_dev}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-emporio_admin_dev}
-      # El heap máximo (70 %) lo fija JAVA_TOOL_OPTIONS en la imagen; aquí solo
-      # se agrega lo que no depende del tamaño. Evita dos MaxRAMPercentage en
-      # conflicto y respeta el mem_limit de 512m.
-      JAVA_OPTS: ${JAVA_OPTS:--XX:InitialRAMPercentage=25.0 -XX:+ExitOnOutOfMemoryError}
+      # El dimensionado de memoria (heap máximo, Metaspace y code cache) lo fija
+      # JAVA_TOOL_OPTIONS en la imagen y respeta el mem_limit de 512m. Aquí solo
+      # van opciones que no dependen del tamaño: si se repitiera
+      # -XX:MaxRAMPercentage, la línea de comandos gana y el límite del
+      # contenedor quedaría sin respetar.
+      JAVA_OPTS: ${JAVA_OPTS:--XX:+ExitOnOutOfMemoryError}
     mem_limit: 512m
     depends_on:
       db:
