@@ -9,6 +9,20 @@
 
 Sistema de ventas e inventario para el **Emporio Frutos Secos y Quesos / Comercializadora Ángel** (Ovalle, Chile). Registra ventas, descuenta existencias por lote con FEFO, controla vencimientos, retenciones y traslados, y deja trazabilidad de cada cambio de stock. La interfaz web está hecha con Thymeleaf; una aplicación Windows con WebView2 muestra esa misma web y administra el arranque local.
 
+## Capturas
+
+| Catálogo | Venta |
+| --- | --- |
+| ![Catálogo](docs/screenshots/catalogo.png) | ![Venta](docs/screenshots/venta.png) |
+
+| Bodega | Acceso |
+| --- | --- |
+| ![Bodega](docs/screenshots/bodega.png) | ![Acceso](docs/screenshots/login.png) |
+
+| Móvil | Comprobante impreso |
+| --- | --- |
+| ![Catálogo en móvil](docs/screenshots/movil-catalogo.png) | ![Comprobante](docs/screenshots/venta-impresion.png) |
+
 ## El dominio en 6 reglas
 
 1. **FEFO.** Al vender, los lotes aptos de la ubicación elegida se ordenan por vencimiento ascendente —los lotes sin vencimiento van al final—, luego por fecha de recepción e id. Se consume primero el que vence antes (`InventoryService.sell`).
