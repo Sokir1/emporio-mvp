@@ -1,9 +1,92 @@
 package cl.emporio.repository;
 import cl.emporio.model.Lot;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 
 public interface LotRepository extends JpaRepository<Lot,Long> {
+    /**
+     * Lotes de un producto con sus relaciones de presentación ya resueltas en
+     * la misma consulta (producto, ubicación y proveedor). Evita el N+1 que
+     * aparecía al recorrer los lotes desde las pantallas y desde FEFO.
+     */
+    @EntityGraph(attributePaths={"product","location","supplier"})
     List<Lot> findByProductIdOrderByIdAsc(Long id);
+
+    @EntityGraph(attributePaths={"product","location"})
     List<Lot> findAllByOrderByIdDesc();
+
+    /** Sustituye a findAll().filter(quantity > 0) de la pantalla de bodega. */
+    @EntityGraph(attributePaths={"product","location"})
+    List<Lot> findByQuantityGreaterThanOrderByIdDesc(BigDecimal quantity);
+
+    /** Alertas de vencimiento filtradas y ordenadas por la base de datos. */
+    @EntityGraph(attributePaths={"product","location"})
+    @Query("""
+        select l from Lot l
+        where l.quantity > 0 and l.expiresOn is not null and l.expiresOn <= :limit
+        order by l.expiresOn asc, l.id asc
+        """)
+    List<Lot> findExpiring(@Param("limit") LocalDate limit);
+
+    /** Página de bodega sin filtros: conteo simple y asociaciones en la página. */
+    @EntityGraph(attributePaths={"product","location"})
+    Page<Lot> findByQuantityGreaterThan(BigDecimal quantity, Pageable pageable);
+
+    /** Página de bodega con producto y ubicación resueltos en la consulta. */
+    @EntityGraph(attributePaths={"product","location"})
+    @Query("""
+        select l from Lot l
+        where l.quantity > 0
+          and (:locationId is null or l.location.id = :locationId)
+          and (:q = '' or lower(l.product.name) like :patron escape '!'
+               or lower(l.product.sku) like :patron escape '!'
+               or lower(l.code) like :patron escape '!')
+        """)
+    Page<Lot> buscar(@Param("locationId") Long locationId,
+                     @Param("q") String q,
+                     @Param("patron") String patron,
+                     Pageable pageable);
+
+    /**
+     * Totales de stock por producto en una sola consulta agregada. Reemplaza
+     * el recorrido en memoria de todos los lotes para calcular físico,
+     * disponible, retenido, vencido y próximo vencimiento.
+     */
+    @Query("""
+        select l.product.id,
+               coalesce(sum(l.quantity), 0),
+               coalesce(sum(case when l.quantity > 0 and l.quality = 'APTO'
+                    and (l.expiresOn is null or l.expiresOn >= :today) then l.quantity else 0 end), 0),
+               coalesce(sum(case when l.quality = 'RETENIDO'
+                    and (l.expiresOn is null or l.expiresOn >= :today) then l.quantity else 0 end), 0),
+               coalesce(sum(case when l.expiresOn is not null and l.expiresOn < :today
+                    then l.quantity else 0 end), 0),
+               min(case when l.quantity > 0 and l.quality = 'APTO'
+                    and (l.expiresOn is null or l.expiresOn >= :today) then l.expiresOn else null end)
+        from Lot l
+        where l.product.id in :ids
+        group by l.product.id
+        """)
+    List<Object[]> resumenPorProductos(@Param("ids") Collection<Long> ids, @Param("today") LocalDate today);
+
+    /** Ubicaciones con existencias por producto, para armar el texto de la tabla. */
+    @Query("""
+        select distinct l.product.id, l.location.name
+        from Lot l
+        where l.product.id in :ids and l.quantity > 0
+        order by l.location.name asc
+        """)
+    List<Object[]> ubicacionesPorProductos(@Param("ids") Collection<Long> ids);
+
+    /** Valor del inventario físico; antes se calculaba recorriendo todos los lotes. */
+    @Query("select coalesce(sum(l.quantity * l.unitCost), 0) from Lot l where l.quantity > 0")
+    BigDecimal valorStock();
 }
