@@ -1,8 +1,9 @@
 package cl.emporio;
 
-import cl.emporio.controller.Forms;
 import cl.emporio.model.AppUser;
 import cl.emporio.service.BusinessException;
+import cl.emporio.service.command.PasswordChangeCommand;
+import cl.emporio.service.command.UserCommand;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -16,17 +17,16 @@ class UserRulesTest extends DomainTestSupport {
 
     private static final String CLAVE_INICIAL = "Clave-Inicial-123";
 
-    private Forms.UserForm usuario(String username, String password) {
+    private UserCommand usuario(String username, String password) {
         return usuario(username, password, "VENTAS");
     }
 
-    private Forms.UserForm usuario(String username, String password, String role) {
-        Forms.UserForm form = new Forms.UserForm();
-        form.username = username;
-        form.displayName = "Usuario " + username;
-        form.password = password;
-        form.role = role;
-        return form;
+    private UserCommand usuario(String username, String password, String role) {
+        return new UserCommand(username, "Usuario " + username, password, role);
+    }
+
+    private static PasswordChangeCommand cambio(String username, String actual, String nueva, String confirmacion) {
+        return new PasswordChangeCommand(username, actual, nueva, confirmacion);
     }
 
     @Test
@@ -77,8 +77,8 @@ class UserRulesTest extends DomainTestSupport {
         inventory.createUser(usuario("cuenta.actual", CLAVE_INICIAL));
         String hashAntes = users.findByUsernameIgnoreCase("cuenta.actual").orElseThrow().passwordHash;
 
-        assertThatThrownBy(() -> inventory.changePassword("cuenta.actual", "No-Es-La-Clave-9",
-                "Nueva-Clave-456", "Nueva-Clave-456"))
+        assertThatThrownBy(() -> inventory.changePassword(cambio("cuenta.actual", "No-Es-La-Clave-9",
+                "Nueva-Clave-456", "Nueva-Clave-456")))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("actual no es correcta");
         assertThat(users.findByUsernameIgnoreCase("cuenta.actual").orElseThrow().passwordHash).isEqualTo(hashAntes);
@@ -89,8 +89,8 @@ class UserRulesTest extends DomainTestSupport {
     void nuevaContrasenaIgualALaAnteriorFalla() {
         inventory.createUser(usuario("cuenta.igual", CLAVE_INICIAL));
 
-        assertThatThrownBy(() -> inventory.changePassword("cuenta.igual", CLAVE_INICIAL,
-                CLAVE_INICIAL, CLAVE_INICIAL))
+        assertThatThrownBy(() -> inventory.changePassword(cambio("cuenta.igual", CLAVE_INICIAL,
+                CLAVE_INICIAL, CLAVE_INICIAL)))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("diferente de la actual");
     }
@@ -100,8 +100,8 @@ class UserRulesTest extends DomainTestSupport {
     void confirmacionDistintaFalla() {
         inventory.createUser(usuario("cuenta.confirma", CLAVE_INICIAL));
 
-        assertThatThrownBy(() -> inventory.changePassword("cuenta.confirma", CLAVE_INICIAL,
-                "Nueva-Clave-456", "Nueva-Clave-457"))
+        assertThatThrownBy(() -> inventory.changePassword(cambio("cuenta.confirma", CLAVE_INICIAL,
+                "Nueva-Clave-456", "Nueva-Clave-457")))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("no coinciden");
     }
@@ -112,7 +112,7 @@ class UserRulesTest extends DomainTestSupport {
         inventory.createUser(usuario("cuenta.valida", CLAVE_INICIAL));
         String hashAntes = users.findByUsernameIgnoreCase("cuenta.valida").orElseThrow().passwordHash;
 
-        inventory.changePassword("cuenta.valida", CLAVE_INICIAL, "Nueva-Clave-456", "Nueva-Clave-456");
+        inventory.changePassword(cambio("cuenta.valida", CLAVE_INICIAL, "Nueva-Clave-456", "Nueva-Clave-456"));
 
         AppUser actualizado = users.findByUsernameIgnoreCase("cuenta.valida").orElseThrow();
         assertThat(actualizado.passwordHash).isNotEqualTo(hashAntes);

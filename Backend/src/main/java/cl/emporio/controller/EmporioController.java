@@ -3,6 +3,7 @@ package cl.emporio.controller;
 import cl.emporio.model.*;
 import cl.emporio.repository.*;
 import cl.emporio.service.*;
+import cl.emporio.service.command.*;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import org.springframework.http.*;
@@ -40,7 +41,7 @@ public class EmporioController {
     @GetMapping("/login") String login() { return "login"; }
     @GetMapping("/mi-cuenta") String account(Model m) { return page(m,"Mi cuenta","account"); }
     @PostMapping("/mi-cuenta/clave") String password(@RequestParam String currentPassword,@RequestParam String newPassword,@RequestParam String confirmation,Authentication a,HttpSession session) {
-        inventory.changePassword(a.getName(),currentPassword,newPassword,confirmation);
+        inventory.changePassword(FormCommands.passwordChange(a.getName(),currentPassword,newPassword,confirmation));
         session.invalidate(); return "redirect:/login?passwordChanged";
     }
     @GetMapping("/") String dashboard(Model m) {
@@ -76,11 +77,11 @@ public class EmporioController {
     }
     @PostMapping("/productos/nuevo") String createProduct(@Valid @ModelAttribute("form") Forms.ProductForm f,BindingResult result,Model m,RedirectAttributes flash) {
         if (result.hasErrors()) { m.addAttribute("editing",false); return page(m,"Nuevo producto","product-form"); }
-        Product p=inventory.saveProduct(null,f); flash.addFlashAttribute("success","Producto registrado."); return "redirect:/productos/"+p.id;
+        Product p=inventory.saveProduct(FormCommands.product(null,f)); flash.addFlashAttribute("success","Producto registrado."); return "redirect:/productos/"+p.id;
     }
     @PostMapping("/productos/{id}/editar") String updateProduct(@PathVariable Long id,@Valid @ModelAttribute("form") Forms.ProductForm f,BindingResult result,Model m,RedirectAttributes flash) {
         if (result.hasErrors()) { m.addAttribute("editing",true); m.addAttribute("id",id); return page(m,"Editar producto","product-form"); }
-        inventory.saveProduct(id,f); flash.addFlashAttribute("success","Producto actualizado."); return "redirect:/productos/"+id;
+        inventory.saveProduct(FormCommands.product(id,f)); flash.addFlashAttribute("success","Producto actualizado."); return "redirect:/productos/"+id;
     }
     @PostMapping("/productos/{id}/estado") String toggleProduct(@PathVariable Long id,RedirectAttributes f) {
         inventory.toggleProduct(id); f.addFlashAttribute("success","Estado del producto actualizado."); return "redirect:/productos/"+id;
@@ -91,7 +92,7 @@ public class EmporioController {
     }
     @PostMapping("/entradas/nueva") String receipt(@Valid @ModelAttribute("form") Forms.ReceiptForm f,BindingResult result,Model m,Authentication auth,RedirectAttributes flash) {
         if (result.hasErrors()) { receiptChoices(m); return page(m,"Registrar entrada","receipt-form"); }
-        inventory.receive(f,auth.getName()); flash.addFlashAttribute("success","Entrada registrada. El stock ya está actualizado."); return "redirect:/bodega";
+        inventory.receive(FormCommands.receive(f,auth.getName())); flash.addFlashAttribute("success","Entrada registrada. El stock ya está actualizado."); return "redirect:/bodega";
     }
     private void receiptChoices(Model m) {
         m.addAttribute("products",products.findAllByOrderByNameAsc().stream().filter(p->p.active).toList());
@@ -113,13 +114,13 @@ public class EmporioController {
         return page(m,"Bodega","warehouse");
     }
     @PostMapping("/bodega/trasladar") String transfer(@RequestParam Long lotId,@RequestParam Long destinationId,@RequestParam BigDecimal quantity,@RequestParam String reason,Authentication a,RedirectAttributes f) {
-        inventory.transfer(lotId,destinationId,quantity,reason,a.getName()); f.addFlashAttribute("success","Traslado registrado."); return "redirect:/bodega";
+        inventory.transfer(new TransferCommand(lotId,destinationId,quantity,reason,a.getName())); f.addFlashAttribute("success","Traslado registrado."); return "redirect:/bodega";
     }
     @PostMapping("/bodega/ajustar") String adjust(@RequestParam Long lotId,@RequestParam BigDecimal counted,@RequestParam String reason,Authentication a,RedirectAttributes f) {
-        inventory.adjust(lotId,counted,reason,a.getName()); f.addFlashAttribute("success","Conteo registrado y stock ajustado."); return "redirect:/bodega";
+        inventory.adjust(new AdjustStockCommand(lotId,counted,reason,a.getName())); f.addFlashAttribute("success","Conteo registrado y stock ajustado."); return "redirect:/bodega";
     }
     @PostMapping("/bodega/calidad") String quality(@RequestParam Long lotId,@RequestParam String quality,@RequestParam String reason,Authentication a,RedirectAttributes f) {
-        inventory.quality(lotId,quality,reason,a.getName()); f.addFlashAttribute("success","Estado de calidad actualizado."); return "redirect:/bodega";
+        inventory.quality(new QualityChangeCommand(lotId,quality,reason,a.getName())); f.addFlashAttribute("success","Estado de calidad actualizado."); return "redirect:/bodega";
     }
     @GetMapping("/alertas") String alerts(Model m) {
         m.addAttribute("low",queries.stock("","","").stream().filter(r->!r.status().equals("NORMAL")).toList());
@@ -161,12 +162,12 @@ public class EmporioController {
     @PostMapping("/ventas/nueva") String sell(@RequestParam Long locationId,@RequestParam List<Long> productIds,@RequestParam List<BigDecimal> quantities,
         @RequestParam String payment,@RequestParam String saleToken,Authentication a,HttpSession session,RedirectAttributes flash) {
         if (productIds.size()!=quantities.size()) throw new BusinessException("Completa todas las líneas de la venta.");
-        List<InventoryService.SaleItem> items=new ArrayList<>();
-        for (int i=0;i<productIds.size();i++) items.add(new InventoryService.SaleItem(productIds.get(i),quantities.get(i)));
+        List<SaleLineInput> items=new ArrayList<>();
+        for (int i=0;i<productIds.size();i++) items.add(new SaleLineInput(productIds.get(i),quantities.get(i)));
         Sale sale;
         synchronized(session) {
             if (!saleToken.equals(session.getAttribute("saleToken"))) throw new BusinessException("Esta venta ya fue enviada o su formulario venció. Abre una nueva venta.");
-            sale=inventory.sell(locationId,items,payment,a.getName()); session.removeAttribute("saleToken");
+            sale=inventory.sell(new SellCommand(locationId,items,payment,a.getName())); session.removeAttribute("saleToken");
         }
         flash.addFlashAttribute("success","Venta registrada y stock descontado."); return "redirect:/ventas/"+sale.id;
     }
@@ -175,7 +176,7 @@ public class EmporioController {
         m.addAttribute("lines",lines.findBySaleIdOrderByIdAsc(id)); return page(m,"Detalle de venta #"+id,"sale-detail");
     }
     @PostMapping("/ventas/{id}/anular") String cancel(@PathVariable Long id,@RequestParam String reason,Authentication a,RedirectAttributes f) {
-        inventory.cancelSale(id,reason,a.getName()); f.addFlashAttribute("success","Venta anulada. Se restituyeron las cantidades a sus lotes originales."); return "redirect:/ventas/"+id;
+        inventory.cancelSale(new CancelSaleCommand(id,reason,a.getName())); f.addFlashAttribute("success","Venta anulada. Se restituyeron las cantidades a sus lotes originales."); return "redirect:/ventas/"+id;
     }
     @GetMapping("/ubicaciones") String locations(Model m) { return locationPage(null,m); }
     @GetMapping("/ubicaciones/{id}/editar") String locationEdit(@PathVariable Long id,Model m) { return locationPage(id,m); }
@@ -186,7 +187,7 @@ public class EmporioController {
     }
     @PostMapping("/ubicaciones") String saveLocation(@RequestParam(required=false) Long id,@Valid @ModelAttribute("form") Forms.LocationForm f,BindingResult r,Model m,RedirectAttributes flash) {
         if (r.hasErrors()) return catalog(m,"locations","Ubicaciones",locations.findAllByOrderByNameAsc(),id);
-        inventory.saveLocation(id,f); flash.addFlashAttribute("success","Ubicación guardada."); return "redirect:/ubicaciones";
+        inventory.saveLocation(FormCommands.location(id,f)); flash.addFlashAttribute("success","Ubicación guardada."); return "redirect:/ubicaciones";
     }
     @GetMapping("/proveedores") String suppliers(Model m) { return supplierPage(null,m); }
     @GetMapping("/proveedores/{id}/editar") String supplierEdit(@PathVariable Long id,Model m) { return supplierPage(id,m); }
@@ -197,14 +198,14 @@ public class EmporioController {
     }
     @PostMapping("/proveedores") String saveSupplier(@RequestParam(required=false) Long id,@Valid @ModelAttribute("form") Forms.SupplierForm f,BindingResult r,Model m,RedirectAttributes flash) {
         if (r.hasErrors()) return catalog(m,"suppliers","Proveedores",suppliers.findAllByOrderByNameAsc(),id);
-        inventory.saveSupplier(id,f); flash.addFlashAttribute("success","Proveedor guardado."); return "redirect:/proveedores";
+        inventory.saveSupplier(FormCommands.supplier(id,f)); flash.addFlashAttribute("success","Proveedor guardado."); return "redirect:/proveedores";
     }
     @GetMapping("/usuarios") String users(Model m) {
         m.addAttribute("form",new Forms.UserForm()); return catalog(m,"users","Equipo",users.findAllByOrderByDisplayNameAsc(),null);
     }
     @PostMapping("/usuarios") String createUser(@Valid @ModelAttribute("form") Forms.UserForm f,BindingResult r,Model m,RedirectAttributes flash) {
         if (r.hasErrors()) return catalog(m,"users","Equipo",users.findAllByOrderByDisplayNameAsc(),null);
-        inventory.createUser(f); flash.addFlashAttribute("success","Usuario creado."); return "redirect:/usuarios";
+        inventory.createUser(FormCommands.user(f)); flash.addFlashAttribute("success","Usuario creado."); return "redirect:/usuarios";
     }
     private String catalog(Model m,String type,String title,Object rows,Long id) {
         m.addAttribute("type",type); m.addAttribute("rows",rows); m.addAttribute("editId",id); return page(m,title,"catalog");

@@ -20,7 +20,7 @@
   </section>
   <section class="card"><div class="card-heading"><h2>Revisar vencimientos</h2><a th:href="@{/alertas}" class="text-link">Ver todos →</a></div>
    <div class="empty empty-state" th:if="${#lists.isEmpty(dashboard.expiring)}"><span aria-hidden="true">✓</span><h3>Sin vencimientos próximos</h3><p>No hay mercadería que venza en los próximos 14 días.</p><a class="btn secondary" th:href="@{/bodega}">Revisar la bodega</a></div>
-   <a th:each="l : ${dashboard.expiring}" th:href="@{/productos/{id}(id=${l.product.id})}" class="stock-item"><span class="stock-item-name"><strong th:text="${l.product.name}"></strong><small th:text="${l.location.name}"></small></span><span class="stock-item-qty"><strong th:text="${format.date(l.expiresOn)}"></strong><span class="badge" th:classappend="${l.expired} ? 'red badge--vencido' : 'yellow badge--por-vencer'" th:text="${l.expired ? 'Vencido · No vender' : 'Vence pronto'}"></span></span></a>
+   <a th:each="l : ${dashboard.expiring}" th:href="@{/productos/{id}(id=${l.product.id})}" class="stock-item"><span class="stock-item-name"><strong th:text="${l.product.name}"></strong><small th:text="${l.location.name}"></small></span><span class="stock-item-qty"><strong th:text="${format.date(l.expiresOn)}"></strong><span class="badge" th:classappend="${l.isExpired(today)} ? 'red badge--vencido' : 'yellow badge--por-vencer'" th:text="${l.isExpired(today) ? 'Vencido · No vender' : 'Vence pronto'}"></span></span></a>
   </section>
  </div>
  <div class="actions" sec:authorize="hasRole('ADMIN')"><a class="btn secondary" th:href="@{/entradas/nueva}">Recibir mercadería</a><a class="text-link" th:href="@{/movimientos}">Ver historial de la mercadería →</a></div>

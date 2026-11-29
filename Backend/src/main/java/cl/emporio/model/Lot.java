@@ -2,6 +2,7 @@ package cl.emporio.model;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Objects;
 
 @Entity @Table(name="lots")
 public class Lot {
@@ -16,5 +17,14 @@ public class Lot {
     public LocalDate expiresOn;
     @Column(nullable=false, length=20) public String quality;
     public Lot() {}
-    public boolean isExpired() { return expiresOn != null && expiresOn.isBefore(LocalDate.now(java.time.ZoneId.of("America/Santiago"))); }
+
+    /**
+     * Un lote vence cuando su fecha es anterior a {@code today}. La fecha de hoy
+     * todavía es vendible. El parámetro viene de {@code BusinessClock} para que el
+     * dominio no dependa del reloj del sistema y pueda probarse con fecha fija.
+     */
+    public boolean isExpired(LocalDate today) {
+        Objects.requireNonNull(today, "today");
+        return expiresOn != null && expiresOn.isBefore(today);
+    }
 }

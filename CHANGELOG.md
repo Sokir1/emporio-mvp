@@ -17,6 +17,11 @@ el proyecto usa versionado semántico. Cada versión publicada corresponde a un 
   integración etiquetadas `mariadb-it`.
 - Suite de pruebas de dominio ampliada: FEFO, traslados, anulación de ventas,
   reglas de producto, cantidades y montos, usuarios y concurrencia.
+- Reglas de arquitectura con ArchUnit: `service` no depende de `controller`/`web`,
+  `model` no depende de capas externas y `repository` no depende de
+  `controller`/`service`.
+- Pruebas de mapeo formularios → comandos y de vencimiento con
+  `BusinessClock` de fecha fija (vence hoy = vendible, vence ayer = vencido).
 - Actuator y Micrometer con endpoints de salud, métricas y Prometheus protegidos
   por rol `ADMIN`.
 - Imagen Docker multi-stage (`Backend/Dockerfile`) con usuario sin privilegios y
@@ -34,6 +39,11 @@ el proyecto usa versionado semántico. Cada versión publicada corresponde a un 
 ### Cambiado
 
 - El proyecto pasó de Java 17 a Java 21.
+- `InventoryService` recibe comandos inmutables de
+  `cl.emporio.service.command`; `EmporioController` traduce los `Forms` con
+  `FormCommands` y el servicio dejó de importar `cl.emporio.controller`.
+- `Lot.isExpired(LocalDate)` usa la fecha de `BusinessClock` en stock, alertas y
+  plantillas; `BusinessClock` admite un `Clock` fijo para pruebas.
 - La verificación de integridad de fuentes (`scripts/check-source-integrity.py`)
   se retiró del flujo de CI.
 - El build de CI usa el Maven Wrapper en lugar de un Maven preinstalado.

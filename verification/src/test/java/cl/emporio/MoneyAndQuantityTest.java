@@ -1,9 +1,10 @@
 package cl.emporio;
 
-import cl.emporio.controller.Forms;
 import cl.emporio.model.Product;
 import cl.emporio.service.BusinessException;
 import cl.emporio.service.InventoryService;
+import cl.emporio.service.command.ProductCommand;
+import cl.emporio.service.command.ReceiveLotCommand;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -15,22 +16,27 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @DisplayName("Reglas de dinero y cantidades")
 class MoneyAndQuantityTest extends DomainTestSupport {
 
-    private Forms.ProductForm formConPrecio(String sku, BigDecimal precio) {
-        Forms.ProductForm form = factory.productForm(sku, "kg");
-        form.salePrice = precio;
-        return form;
+    private ProductCommand commandConPrecio(String sku, BigDecimal precio) {
+        return new ProductCommand(null, sku, "Producto " + sku, "Frutos secos", "kg",
+            BigDecimal.ZERO, precio, "Producto de prueba");
+    }
+
+    private static ReceiveLotCommand conCantidad(ReceiveLotCommand base, BigDecimal cantidad) {
+        return new ReceiveLotCommand(base.productId(), base.locationId(), base.supplierId(), base.code(),
+            cantidad, base.unitCost(), base.receivedOn(), base.expiresOn(), base.quality(),
+            base.reason(), base.actor());
     }
 
     @Test
     @DisplayName("El precio debe ser entero, no negativo y estar dentro del rango permitido")
     void precioDebeSerEnteroNoNegativoYEnRango() {
-        assertThatThrownBy(() -> inventory.saveProduct(null, formConPrecio("PRECIO-DEC", new BigDecimal("1500.50"))))
+        assertThatThrownBy(() -> inventory.saveProduct(commandConPrecio("PRECIO-DEC", new BigDecimal("1500.50"))))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("monto entero");
-        assertThatThrownBy(() -> inventory.saveProduct(null, formConPrecio("PRECIO-NEG", new BigDecimal("-1"))))
+        assertThatThrownBy(() -> inventory.saveProduct(commandConPrecio("PRECIO-NEG", new BigDecimal("-1"))))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("mayor o igual a cero");
-        assertThatThrownBy(() -> inventory.saveProduct(null, formConPrecio("PRECIO-MAX", new BigDecimal("1000000000000"))))
+        assertThatThrownBy(() -> inventory.saveProduct(commandConPrecio("PRECIO-MAX", new BigDecimal("1000000000000"))))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("monto entero");
         assertThat(products.findBySkuIgnoreCase("PRECIO-DEC")).isEmpty();
@@ -39,7 +45,7 @@ class MoneyAndQuantityTest extends DomainTestSupport {
     @Test
     @DisplayName("Un precio entero válido se guarda con escala cero")
     void precioValidoSeGuardaEntero() {
-        Product creado = inventory.saveProduct(null, formConPrecio("PRECIO-OK", new BigDecimal("9500")));
+        Product creado = inventory.saveProduct(commandConPrecio("PRECIO-OK", new BigDecimal("9500")));
         assertThat(creado.salePrice).isEqualByComparingTo("9500");
         assertThat(creado.salePrice.scale()).isZero();
     }
@@ -81,22 +87,22 @@ class MoneyAndQuantityTest extends DomainTestSupport {
     @Test
     @DisplayName("La recepción aplica las reglas de cantidad y no persiste lotes inválidos")
     void recepcionAplicaReglasDeCantidad() {
-        Forms.ReceiptForm negativo = factory.receiptForm(product, front, "NEG", "1", hoy.plusDays(5));
-        negativo.quantity = new BigDecimal("-1");
-        assertThatThrownBy(() -> inventory.receive(negativo, "admin"))
+        ReceiveLotCommand negativo = conCantidad(
+            factory.receiptCommand(product, front, "NEG", "1", hoy.plusDays(5)), new BigDecimal("-1"));
+        assertThatThrownBy(() -> inventory.receive(negativo))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("fuera de rango");
 
-        Forms.ReceiptForm escalas = factory.receiptForm(product, front, "ESCALA", "1", hoy.plusDays(5));
-        escalas.quantity = new BigDecimal("1.2345");
-        assertThatThrownBy(() -> inventory.receive(escalas, "admin"))
+        ReceiveLotCommand escalas = conCantidad(
+            factory.receiptCommand(product, front, "ESCALA", "1", hoy.plusDays(5)), new BigDecimal("1.2345"));
+        assertThatThrownBy(() -> inventory.receive(escalas))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("3 decimales");
 
         Product unidades = factory.product("UNIDAD-PESO", "unidad");
-        Forms.ReceiptForm decimales = factory.receiptForm(unidades, front, "DEC", "1", hoy.plusDays(5));
-        decimales.quantity = new BigDecimal("1.5");
-        assertThatThrownBy(() -> inventory.receive(decimales, "admin"))
+        ReceiveLotCommand decimales = conCantidad(
+            factory.receiptCommand(unidades, front, "DEC", "1", hoy.plusDays(5)), new BigDecimal("1.5"));
+        assertThatThrownBy(() -> inventory.receive(decimales))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("cantidades enteras");
 

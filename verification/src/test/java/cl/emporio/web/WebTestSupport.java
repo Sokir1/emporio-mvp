@@ -1,6 +1,5 @@
 package cl.emporio.web;
 
-import cl.emporio.controller.Forms;
 import cl.emporio.model.AppUser;
 import cl.emporio.model.Location;
 import cl.emporio.model.Lot;
@@ -16,6 +15,11 @@ import cl.emporio.repository.SupplierRepository;
 import cl.emporio.repository.UserRepository;
 import cl.emporio.service.BusinessClock;
 import cl.emporio.service.InventoryService;
+import cl.emporio.service.command.LocationCommand;
+import cl.emporio.service.command.ProductCommand;
+import cl.emporio.service.command.ReceiveLotCommand;
+import cl.emporio.service.command.SaleLineInput;
+import cl.emporio.service.command.SellCommand;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -69,41 +73,25 @@ abstract class WebTestSupport {
     }
 
     protected Product producto(String sku, String nombre, String unidad, String minimo, String precio) {
-        Forms.ProductForm form = new Forms.ProductForm();
-        form.sku = sku;
-        form.name = nombre;
-        form.category = "Frutos secos";
-        form.unit = unidad;
-        form.minimumStock = new BigDecimal(minimo);
-        form.salePrice = new BigDecimal(precio);
-        return inventory.saveProduct(null, form);
+        ProductCommand form = new ProductCommand(null, sku, nombre, "Frutos secos", unidad,
+            new BigDecimal(minimo), new BigDecimal(precio), "");
+        return inventory.saveProduct(form);
     }
 
     protected Location ubicacion(String nombre) {
-        Forms.LocationForm form = new Forms.LocationForm();
-        form.name = nombre;
-        form.description = "Lugar de prueba";
-        return inventory.saveLocation(null, form);
+        return inventory.saveLocation(new LocationCommand(null, nombre, "Lugar de prueba"));
     }
 
     protected Lot recibir(Product producto, Location ubicacion, String codigo, String cantidad, LocalDate vence) {
-        Forms.ReceiptForm form = new Forms.ReceiptForm();
-        form.productId = producto.id;
-        form.locationId = ubicacion.id;
-        form.code = codigo;
-        form.quantity = new BigDecimal(cantidad);
-        form.unitCost = new BigDecimal("500");
-        form.receivedOn = clock.today();
-        form.expiresOn = vence;
-        form.quality = "APTO";
-        form.reason = "Recepción de prueba";
-        return inventory.receive(form, "pruebas-web");
+        ReceiveLotCommand form = new ReceiveLotCommand(producto.id, ubicacion.id, null, codigo,
+            new BigDecimal(cantidad), new BigDecimal("500"), clock.today(), vence, "APTO",
+            "Recepción de prueba", "pruebas-web");
+        return inventory.receive(form);
     }
 
     protected Sale vender(Location ubicacion, Product producto, String cantidad) {
-        return inventory.sell(ubicacion.id,
-            List.of(new InventoryService.SaleItem(producto.id, new BigDecimal(cantidad))),
-            "EFECTIVO", "pruebas-web");
+        return inventory.sell(new SellCommand(ubicacion.id,
+            List.of(new SaleLineInput(producto.id, new BigDecimal(cantidad))), "EFECTIVO", "pruebas-web"));
     }
 
     /** Crea (o recrea) una cuenta con una clave conocida para probar el login real. */

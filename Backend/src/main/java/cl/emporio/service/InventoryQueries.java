@@ -140,21 +140,22 @@ public class InventoryQueries {
     public record Dashboard(long productCount,long lowCount,long upcomingCount,long expiredCount,BigDecimal salesToday,BigDecimal stockValue,List<StockRow> low,List<Lot> expiring,List<DayTotal> week) {}
     public record DayTotal(LocalDate date,BigDecimal total,int width) {}
     public Dashboard dashboard() {
+        LocalDate today=clock.today();
         List<StockRow> stock=stock("","","");
         List<StockRow> low=stock.stream().filter(r -> !"NORMAL".equals(r.status())).toList();
         List<Lot> expiring=expiryLots();
         BigDecimal value=lots.valorStock();
         Map<LocalDate,BigDecimal> totals=new HashMap<>();
-        sales.findByCancelledFalseAndCreatedAtGreaterThanEqualOrderByCreatedAtAsc(clock.today().minusDays(6).atStartOfDay())
+        sales.findByCancelledFalseAndCreatedAtGreaterThanEqualOrderByCreatedAtAsc(today.minusDays(6).atStartOfDay())
             .forEach(s -> totals.merge(s.createdAt.toLocalDate(),s.total,BigDecimal::add));
         BigDecimal max=totals.values().stream().max(BigDecimal::compareTo).orElse(BigDecimal.ONE).max(BigDecimal.ONE);
         List<DayTotal> week=new ArrayList<>();
         for (int i=6;i>=0;i--) {
-            LocalDate day=clock.today().minusDays(i); BigDecimal total=totals.getOrDefault(day,BigDecimal.ZERO);
+            LocalDate day=today.minusDays(i); BigDecimal total=totals.getOrDefault(day,BigDecimal.ZERO);
             week.add(new DayTotal(day,total,total.multiply(new BigDecimal("100")).divide(max,0,java.math.RoundingMode.HALF_UP).intValue()));
         }
-        return new Dashboard(stock.size(),low.size(),expiring.stream().filter(l->!l.expiresOn.isBefore(clock.today())).count(),
-            expiring.stream().filter(l->l.expiresOn.isBefore(clock.today())).count(),totals.getOrDefault(clock.today(),BigDecimal.ZERO),value,low,expiring,week);
+        return new Dashboard(stock.size(),low.size(),expiring.stream().filter(l->!l.isExpired(today)).count(),
+            expiring.stream().filter(l->l.isExpired(today)).count(),totals.getOrDefault(today,BigDecimal.ZERO),value,low,expiring,week);
     }
 
     // ------------------------------------------------------------------ stock

@@ -1,6 +1,5 @@
 package cl.emporio.web;
 
-import cl.emporio.controller.Forms;
 import cl.emporio.model.Location;
 import cl.emporio.model.Lot;
 import cl.emporio.model.Product;
@@ -9,6 +8,11 @@ import cl.emporio.repository.LotRepository;
 import cl.emporio.repository.ProductRepository;
 import cl.emporio.service.BusinessClock;
 import cl.emporio.service.InventoryService;
+import cl.emporio.service.command.LocationCommand;
+import cl.emporio.service.command.ProductCommand;
+import cl.emporio.service.command.ReceiveLotCommand;
+import cl.emporio.service.command.SaleLineInput;
+import cl.emporio.service.command.SellCommand;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -71,35 +75,20 @@ class MariaDbSmokeIT {
             "select count(*) from flyway_schema_history where success = 1", Integer.class);
         assertThat(migraciones).isNotNull().isPositive();
 
-        Forms.ProductForm productoForm = new Forms.ProductForm();
-        productoForm.sku = "IT-MARIA-01";
-        productoForm.name = "Almendras MariaDB";
-        productoForm.category = "Frutos secos";
-        productoForm.unit = "kg";
-        productoForm.minimumStock = BigDecimal.ZERO;
-        productoForm.salePrice = new BigDecimal("1000");
-        Product producto = inventory.saveProduct(null, productoForm);
+        ProductCommand productoForm = new ProductCommand(null, "IT-MARIA-01", "Almendras MariaDB",
+            "Frutos secos", "kg", BigDecimal.ZERO, new BigDecimal("1000"), "");
+        Product producto = inventory.saveProduct(productoForm);
 
-        Forms.LocationForm ubicacionForm = new Forms.LocationForm();
-        ubicacionForm.name = "Sala MariaDB";
-        ubicacionForm.description = "Estante de integración";
-        Location ubicacion = inventory.saveLocation(null, ubicacionForm);
+        LocationCommand ubicacionForm = new LocationCommand(null, "Sala MariaDB", "Estante de integración");
+        Location ubicacion = inventory.saveLocation(ubicacionForm);
 
-        Forms.ReceiptForm entrada = new Forms.ReceiptForm();
-        entrada.productId = producto.id;
-        entrada.locationId = ubicacion.id;
-        entrada.code = "IT-LOTE-01";
-        entrada.quantity = new BigDecimal("10");
-        entrada.unitCost = new BigDecimal("500");
-        entrada.receivedOn = clock.today();
-        entrada.expiresOn = clock.today().plusDays(30);
-        entrada.quality = "APTO";
-        entrada.reason = "Recepción de integración";
-        Lot lote = inventory.receive(entrada, "it-mariadb");
+        ReceiveLotCommand entrada = new ReceiveLotCommand(producto.id, ubicacion.id, null, "IT-LOTE-01",
+            new BigDecimal("10"), new BigDecimal("500"), clock.today(), clock.today().plusDays(30),
+            "APTO", "Recepción de integración", "it-mariadb");
+        Lot lote = inventory.receive(entrada);
 
-        Sale venta = inventory.sell(ubicacion.id,
-            List.of(new InventoryService.SaleItem(producto.id, new BigDecimal("0.250"))),
-            "EFECTIVO", "it-mariadb");
+        Sale venta = inventory.sell(new SellCommand(ubicacion.id,
+            List.of(new SaleLineInput(producto.id, new BigDecimal("0.250"))), "EFECTIVO", "it-mariadb"));
 
         assertThat(venta.total).isEqualByComparingTo("250");
         assertThat(products.findBySkuIgnoreCase("IT-MARIA-01")).isPresent();

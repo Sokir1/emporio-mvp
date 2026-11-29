@@ -16,9 +16,8 @@ import java.util.TimeZone;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * El reloj de negocio fija la zona America/Santiago en el propio bean. No hay un
- * {@code Clock} inyectado (ver informe), así que se compara contra la hora real de esa
- * zona y se comprueba que no dependa de la zona por defecto de la JVM.
+ * El reloj de negocio fija la zona America/Santiago y, en pruebas, acepta un
+ * {@code Clock} fijo para que las reglas de vencimiento no dependan del día real.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -28,6 +27,17 @@ class BusinessClockTest {
     private static final ZoneId SANTIAGO = ZoneId.of("America/Santiago");
 
     @Autowired private BusinessClock clock;
+
+    @Test
+    @DisplayName("Un Clock fijo determina today() y now() sin tocar la zona por defecto")
+    void aceptaUnRelojFijo() {
+        LocalDate fijo = LocalDate.of(2026, 5, 20);
+        BusinessClock conRelojFijo = new BusinessClock(
+            java.time.Clock.fixed(fijo.atTime(10, 0).atZone(SANTIAGO).toInstant(), SANTIAGO));
+
+        assertThat(conRelojFijo.today()).isEqualTo(fijo);
+        assertThat(conRelojFijo.now().toLocalDate()).isEqualTo(fijo);
+    }
 
     @Test
     @DisplayName("today() y now() usan la zona America/Santiago")

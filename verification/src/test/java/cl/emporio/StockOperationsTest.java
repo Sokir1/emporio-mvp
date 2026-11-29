@@ -1,9 +1,12 @@
 package cl.emporio;
 
-import cl.emporio.controller.Forms;
 import cl.emporio.model.Lot;
 import cl.emporio.model.Movement;
 import cl.emporio.service.BusinessException;
+import cl.emporio.service.command.AdjustStockCommand;
+import cl.emporio.service.command.QualityChangeCommand;
+import cl.emporio.service.command.ReceiveLotCommand;
+import cl.emporio.service.command.TransferCommand;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -19,20 +22,20 @@ class StockOperationsTest extends DomainTestSupport {
     @Test
     @DisplayName("La recepción rechaza vencimiento pasado y fecha de recepción futura")
     void recepcionRechazaVencimientoPasadoYRecepcionFutura() {
-        Forms.ReceiptForm vencido = factory.receiptForm(product, front, "VENCIDO", "1", hoy.minusDays(1));
-        assertThatThrownBy(() -> inventory.receive(vencido, "admin"))
+        ReceiveLotCommand vencido = factory.receiptCommand(product, front, "VENCIDO", "1", hoy.minusDays(1));
+        assertThatThrownBy(() -> inventory.receive(vencido))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("vencido");
 
-        Forms.ReceiptForm futuro = factory.receiptForm(product, front, "FUTURO", "1", hoy.plusDays(5));
-        futuro.receivedOn = hoy.plusDays(1);
-        assertThatThrownBy(() -> inventory.receive(futuro, "admin"))
+        ReceiveLotCommand futuro = factory.receiptCommand(product, front, null, "FUTURO", "1",
+            hoy.plusDays(1), hoy.plusDays(5), "APTO", "Recepción FUTURO");
+        assertThatThrownBy(() -> inventory.receive(futuro))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("no puede ser futura");
 
-        Forms.ReceiptForm incoherente = factory.receiptForm(product, front, "INCOHERENTE", "1", hoy.minusDays(3));
-        incoherente.receivedOn = hoy.minusDays(5);
-        assertThatThrownBy(() -> inventory.receive(incoherente, "admin"))
+        ReceiveLotCommand incoherente = factory.receiptCommand(product, front, null, "INCOHERENTE", "1",
+            hoy.minusDays(5), hoy.minusDays(3), "APTO", "Recepción INCOHERENTE");
+        assertThatThrownBy(() -> inventory.receive(incoherente))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("anterior a su recepción");
 
@@ -42,10 +45,10 @@ class StockOperationsTest extends DomainTestSupport {
     @Test
     @DisplayName("La recepción rechaza un estado de calidad fuera de APTO/RETENIDO")
     void recepcionRechazaCalidadInvalida() {
-        Forms.ReceiptForm form = factory.receiptForm(product, front, "CALIDAD", "1", hoy.plusDays(5));
-        form.quality = "MOJADO";
+        ReceiveLotCommand form = factory.receiptCommand(product, front, null, "CALIDAD", "1",
+            hoy, hoy.plusDays(5), "MOJADO", "Recepción CALIDAD");
 
-        assertThatThrownBy(() -> inventory.receive(form, "admin"))
+        assertThatThrownBy(() -> inventory.receive(form))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("Estado de calidad no válido");
         assertThat(lots.findByProductIdOrderByIdAsc(product.id)).isEmpty();
@@ -56,10 +59,12 @@ class StockOperationsTest extends DomainTestSupport {
     void trasladoRechazaMismoDestinoYStockInsuficiente() {
         Lot lote = factory.receipt(product, front, "TRAZA", "3", hoy.plusDays(10));
 
-        assertThatThrownBy(() -> inventory.transfer(lote.id, front.id, new BigDecimal("1"), "Mover", "bodeguero"))
+        assertThatThrownBy(() -> inventory.transfer(
+                new TransferCommand(lote.id, front.id, new BigDecimal("1"), "Mover", "bodeguero")))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("ubicación diferente");
-        assertThatThrownBy(() -> inventory.transfer(lote.id, back.id, new BigDecimal("3.001"), "Mover", "bodeguero"))
+        assertThatThrownBy(() -> inventory.transfer(
+                new TransferCommand(lote.id, back.id, new BigDecimal("3.001"), "Mover", "bodeguero")))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("No hay suficiente stock");
 
@@ -70,11 +75,12 @@ class StockOperationsTest extends DomainTestSupport {
     @Test
     @DisplayName("El traslado genera salida y entrada, conserva trazabilidad y mantiene el total")
     void trasladoGeneraSalidaYEntradaYConservaTrazabilidad() {
-        Forms.ReceiptForm form = factory.receiptForm(product, front, "TRAZA", "5", hoy.plusDays(10));
-        form.supplierId = supplier.id;
-        Lot origen = inventory.receive(form, "admin");
+        ReceiveLotCommand form = factory.receiptCommand(product, front, supplier.id, "TRAZA", "5",
+            hoy, hoy.plusDays(10), "APTO", "Recepción TRAZA");
+        Lot origen = inventory.receive(form);
 
-        inventory.transfer(origen.id, back.id, new BigDecimal("2"), "Reorganizar bodega", "bodeguero");
+        inventory.transfer(new TransferCommand(origen.id, back.id, new BigDecimal("2"),
+            "Reorganizar bodega", "bodeguero"));
 
         List<Lot> lotes = lots.findByProductIdOrderByIdAsc(product.id);
         assertThat(lotes).hasSize(2);
@@ -117,11 +123,12 @@ class StockOperationsTest extends DomainTestSupport {
     void ajusteRechazaCantidadIgualYRegistraDeltaPositivoYNegativo() {
         Lot lote = factory.receipt(product, front, "CONTEO", "10", hoy.plusDays(10));
 
-        assertThatThrownBy(() -> inventory.adjust(lote.id, new BigDecimal("10"), "Conteo sin diferencias", "bodeguero"))
+        assertThatThrownBy(() -> inventory.adjust(new AdjustStockCommand(lote.id,
+                new BigDecimal("10"), "Conteo sin diferencias", "bodeguero")))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("coincide con el stock actual");
 
-        inventory.adjust(lote.id, new BigDecimal("8"), "Merma por humedad", "bodeguero");
+        inventory.adjust(new AdjustStockCommand(lote.id, new BigDecimal("8"), "Merma por humedad", "bodeguero"));
         assertThat(lots.findById(lote.id).orElseThrow().quantity).isEqualByComparingTo("8");
         Movement merma = movements.findByLotProductIdOrderByIdDesc(product.id).get(0);
         assertThat(merma.kind).isEqualTo("AJUSTE");
@@ -129,7 +136,7 @@ class StockOperationsTest extends DomainTestSupport {
         assertThat(merma.actor).isEqualTo("bodeguero");
         assertThat(merma.reason).isEqualTo("Merma por humedad");
 
-        inventory.adjust(lote.id, new BigDecimal("8.5"), "Sobrante encontrado", "bodeguero");
+        inventory.adjust(new AdjustStockCommand(lote.id, new BigDecimal("8.5"), "Sobrante encontrado", "bodeguero"));
         assertThat(lots.findById(lote.id).orElseThrow().quantity).isEqualByComparingTo("8.5");
         Movement sobrante = movements.findByLotProductIdOrderByIdDesc(product.id).get(0);
         assertThat(sobrante.kind).isEqualTo("AJUSTE");
@@ -141,9 +148,10 @@ class StockOperationsTest extends DomainTestSupport {
     @Test
     @DisplayName("Recepción y calidad dejan movimientos auditados con actor, motivo y tipo")
     void recepcionYCalidadDejanMovimientoAuditado() {
-        Forms.ReceiptForm form = factory.receiptForm(product, front, "AUDIT", "4", hoy.plusDays(10));
-        form.reason = "Entrega de proveedor";
-        Lot lote = inventory.receive(form, "recepcionista");
+        ReceiveLotCommand form = new ReceiveLotCommand(product.id, front.id, null, "AUDIT",
+            new BigDecimal("4"), new BigDecimal("500"), hoy, hoy.plusDays(10), "APTO",
+            "Entrega de proveedor", "recepcionista");
+        Lot lote = inventory.receive(form);
 
         Movement entrada = movements.findByLotProductIdOrderByIdDesc(product.id).get(0);
         assertThat(entrada.kind).isEqualTo("ENTRADA");
@@ -151,14 +159,15 @@ class StockOperationsTest extends DomainTestSupport {
         assertThat(entrada.actor).isEqualTo("recepcionista");
         assertThat(entrada.reason).isEqualTo("Entrega de proveedor");
 
-        inventory.quality(lote.id, "RETENIDO", "Manchas visibles", "calidad");
+        inventory.quality(new QualityChangeCommand(lote.id, "RETENIDO", "Manchas visibles", "calidad"));
         Movement retencion = movements.findByLotProductIdOrderByIdDesc(product.id).get(0);
         assertThat(retencion.kind).isEqualTo("CALIDAD");
         assertThat(retencion.quantity).isEqualByComparingTo("0");
         assertThat(retencion.actor).isEqualTo("calidad");
         assertThat(retencion.reason).isEqualTo("Manchas visibles [RETENIDO]");
         assertThat(lots.findById(lote.id).orElseThrow().quality).isEqualTo("RETENIDO");
-        assertThatThrownBy(() -> inventory.quality(lote.id, "RETENIDO", "Repetir", "calidad"))
+        assertThatThrownBy(() -> inventory.quality(
+                new QualityChangeCommand(lote.id, "RETENIDO", "Repetir", "calidad")))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("ya tiene ese estado");
     }

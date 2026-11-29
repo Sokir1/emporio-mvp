@@ -1,6 +1,5 @@
 package cl.emporio;
 
-import cl.emporio.controller.Forms;
 import cl.emporio.model.Lot;
 import cl.emporio.model.Location;
 import cl.emporio.model.Product;
@@ -8,6 +7,12 @@ import cl.emporio.model.Sale;
 import cl.emporio.model.Supplier;
 import cl.emporio.service.BusinessClock;
 import cl.emporio.service.InventoryService;
+import cl.emporio.service.command.LocationCommand;
+import cl.emporio.service.command.ProductCommand;
+import cl.emporio.service.command.ReceiveLotCommand;
+import cl.emporio.service.command.SaleLineInput;
+import cl.emporio.service.command.SellCommand;
+import cl.emporio.service.command.SupplierCommand;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -30,19 +35,12 @@ class Factory {
     }
 
     Location location(String name) {
-        Forms.LocationForm form = new Forms.LocationForm();
-        form.name = name;
-        form.description = "Referencia de " + name;
-        return inventory.saveLocation(null, form);
+        return inventory.saveLocation(new LocationCommand(null, name, "Referencia de " + name));
     }
 
     Supplier supplier(String name) {
-        Forms.SupplierForm form = new Forms.SupplierForm();
-        form.name = name;
-        form.contact = "Contacto " + name;
-        form.phone = "+56 9 1234 5678";
-        form.notes = "Proveedor de prueba";
-        return inventory.saveSupplier(null, form);
+        return inventory.saveSupplier(new SupplierCommand(null, name, "Contacto " + name,
+            "+56 9 1234 5678", "Proveedor de prueba"));
     }
 
     Product product() {
@@ -55,37 +53,38 @@ class Factory {
     }
 
     Product product(String sku, String unit, String category, String salePrice) {
-        return inventory.saveProduct(null, productForm(sku, unit, category, salePrice));
+        return inventory.saveProduct(productCommand(sku, unit, category, salePrice));
     }
 
-    Forms.ProductForm productForm(String sku, String unit) {
-        return productForm(sku, unit, "Frutos secos", "1001");
+    ProductCommand productCommand(String sku, String unit) {
+        return productCommand(sku, unit, "Frutos secos", "1001");
     }
 
-    Forms.ProductForm productForm(String sku, String unit, String category, String salePrice) {
-        Forms.ProductForm form = new Forms.ProductForm();
-        form.sku = sku;
-        form.name = "Producto " + sku;
-        form.category = category;
-        form.unit = unit;
-        form.minimumStock = BigDecimal.ZERO;
-        form.salePrice = new BigDecimal(salePrice);
-        form.description = "Producto de prueba";
-        return form;
+    ProductCommand productCommand(String sku, String unit, String category, String salePrice) {
+        return productCommand(null, sku, unit, category, salePrice);
     }
 
-    Forms.ReceiptForm receiptForm(Product product, Location location, String code, String quantity, LocalDate expiresOn) {
-        Forms.ReceiptForm form = new Forms.ReceiptForm();
-        form.productId = product.id;
-        form.locationId = location.id;
-        form.code = code;
-        form.quantity = n(quantity);
-        form.unitCost = n("500");
-        form.receivedOn = clock.today();
-        form.expiresOn = expiresOn;
-        form.quality = "APTO";
-        form.reason = "Recepción " + code;
-        return form;
+    ProductCommand productCommand(Long id, String sku, String unit, String category, String salePrice) {
+        return new ProductCommand(id, sku, "Producto " + sku, category, unit,
+            BigDecimal.ZERO, new BigDecimal(salePrice), "Producto de prueba");
+    }
+
+    ProductCommand withId(Long id, ProductCommand command) {
+        return new ProductCommand(id, command.sku(), command.name(), command.category(), command.unit(),
+            command.minimumStock(), command.salePrice(), command.description());
+    }
+
+    ReceiveLotCommand receiptCommand(Product product, Location location, String code, String quantity,
+                                     LocalDate expiresOn) {
+        return receiptCommand(product, location, null, code, quantity, clock.today(), expiresOn,
+            "APTO", "Recepción " + code);
+    }
+
+    ReceiveLotCommand receiptCommand(Product product, Location location, Long supplierId, String code,
+                                     String quantity, LocalDate receivedOn, LocalDate expiresOn,
+                                     String quality, String reason) {
+        return new ReceiveLotCommand(product.id, location.id, supplierId, code, n(quantity), n("500"),
+            receivedOn, expiresOn, quality, reason, ACTOR);
     }
 
     Lot receipt(Product product, Location location, String code, String quantity, LocalDate expiresOn) {
@@ -102,10 +101,8 @@ class Factory {
 
     Lot receipt(Product product, Location location, String code, String quantity, LocalDate receivedOn,
                 LocalDate expiresOn, String quality) {
-        Forms.ReceiptForm form = receiptForm(product, location, code, quantity, expiresOn);
-        form.receivedOn = receivedOn;
-        form.quality = quality;
-        return inventory.receive(form, ACTOR);
+        return inventory.receive(receiptCommand(product, location, null, code, quantity,
+            receivedOn, expiresOn, quality, "Recepción " + code));
     }
 
     Sale sell(Location location, Product product, String quantity) {
@@ -113,11 +110,12 @@ class Factory {
     }
 
     Sale sell(Location location, Product product, String quantity, String actor) {
-        return inventory.sell(location.id, List.of(new InventoryService.SaleItem(product.id, n(quantity))), "EFECTIVO", actor);
+        return inventory.sell(new SellCommand(location.id,
+            List.of(new SaleLineInput(product.id, n(quantity))), "EFECTIVO", actor));
     }
 
-    Sale sell(Location location, String payment, String actor, InventoryService.SaleItem... items) {
-        return inventory.sell(location.id, List.of(items), payment, actor);
+    Sale sell(Location location, String payment, String actor, SaleLineInput... items) {
+        return inventory.sell(new SellCommand(location.id, List.of(items), payment, actor));
     }
 
     static BigDecimal n(String value) {

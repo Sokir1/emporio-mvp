@@ -6,6 +6,7 @@ import cl.emporio.model.Sale;
 import cl.emporio.model.SaleLine;
 import cl.emporio.service.BusinessException;
 import cl.emporio.service.InventoryService;
+import cl.emporio.service.command.AdjustStockCommand;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.annotation.Propagation;
@@ -48,7 +49,7 @@ class FefoAllocationTest extends DomainTestSupport {
         Lot vencido = factory.receipt(product, front, "VENCIDO", "5", hoy.plusDays(2));
         Lot retenido = factory.receipt(product, front, "RETENIDO", "5", hoy.plusDays(10), "RETENIDO");
         Lot enCero = factory.receipt(product, front, "CERO", "1", hoy.plusDays(10));
-        inventory.adjust(enCero.id, BigDecimal.ZERO, "Merma total del lote", "admin");
+        inventory.adjust(new AdjustStockCommand(enCero.id, BigDecimal.ZERO, "Merma total del lote", "admin"));
         vencido.expiresOn = hoy.minusDays(1);
 
         Sale venta = factory.sell(front, product, "2");

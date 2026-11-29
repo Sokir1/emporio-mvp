@@ -1,7 +1,7 @@
 package cl.emporio.web;
 
 import cl.emporio.controller.EmporioController;
-import cl.emporio.controller.Forms;
+import cl.emporio.service.command.SupplierCommand;
 import cl.emporio.model.Lot;
 import cl.emporio.model.Product;
 import cl.emporio.model.Sale;
@@ -329,12 +329,9 @@ class AutorizacionTest extends WebTestSupport {
     }
 
     private Supplier proveedor(String nombre) {
-        Forms.SupplierForm form = new Forms.SupplierForm();
-        form.name = nombre;
-        form.contact = "Contacto de auditoría";
-        form.phone = "+56 9 1234 5678";
-        form.notes = "Proveedor creado por la prueba de autorización";
-        return inventory.saveSupplier(null, form);
+        SupplierCommand form = new SupplierCommand(null, nombre, "Contacto de auditoría",
+            "+56 9 1234 5678", "Proveedor creado por la prueba de autorización");
+        return inventory.saveSupplier(form);
     }
 
     private static String concreta(String patron) {

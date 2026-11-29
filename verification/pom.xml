@@ -101,6 +101,14 @@
       <artifactId>awaitility</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- Reglas de arquitectura ejecutables: servicio, modelo y repositorio no deben
+         depender de capas de entrada (controller/web) ni saltarse su capa. -->
+    <dependency>
+      <groupId>com.tngtech.archunit</groupId>
+      <artifactId>archunit-junit5</artifactId>
+      <version>1.5.1</version>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
   <build>
     <resources>

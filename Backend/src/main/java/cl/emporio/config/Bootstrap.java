@@ -1,9 +1,9 @@
 package cl.emporio.config;
 
-import cl.emporio.controller.Forms;
 import cl.emporio.repository.UserRepository;
 import cl.emporio.security.AuditoriaSeguridad;
 import cl.emporio.service.InventoryService;
+import cl.emporio.service.command.UserCommand;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -62,12 +62,7 @@ public class Bootstrap implements CommandLineRunner {
 
         validarCredencialesIniciales();
 
-        Forms.UserForm form = new Forms.UserForm();
-        form.username = username;
-        form.displayName = "Administración";
-        form.password = password;
-        form.role = "ADMIN";
-        inventory.createUser(form);
+        inventory.createUser(new UserCommand(username, "Administración", password, "ADMIN"));
 
         log.warn("Se creó la cuenta de administrador '{}' con ADMIN_PASSWORD. La contraseña no se registra en los logs; cámbiala en el primer inicio de sesión (Mi cuenta).", username);
         auditoria.usuarioCreado("bootstrap", username, "ADMIN", "local", null);

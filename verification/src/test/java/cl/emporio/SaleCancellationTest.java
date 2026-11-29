@@ -4,6 +4,7 @@ import cl.emporio.model.Lot;
 import cl.emporio.model.Movement;
 import cl.emporio.model.Sale;
 import cl.emporio.service.BusinessException;
+import cl.emporio.service.command.CancelSaleCommand;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -27,7 +28,7 @@ class SaleCancellationTest extends DomainTestSupport {
         assertThat(lots.findById(primero.id).orElseThrow().quantity).isEqualByComparingTo("0");
         assertThat(lots.findById(segundo.id).orElseThrow().quantity).isEqualByComparingTo("2");
 
-        inventory.cancelSale(venta.id, "Error de digitación", "supervisor");
+        inventory.cancelSale(new CancelSaleCommand(venta.id, "Error de digitación", "supervisor"));
 
         Sale anulada = sales.findById(venta.id).orElseThrow();
         assertThat(anulada.cancelled).isTrue();
@@ -57,9 +58,10 @@ class SaleCancellationTest extends DomainTestSupport {
     void anularDosVecesFalla() {
         Lot lote = factory.receipt(product, front, "DEV", "3", (LocalDate) null);
         Sale venta = factory.sell(front, product, "1", "cajera");
-        inventory.cancelSale(venta.id, "Devolución del cliente", "supervisor");
+        inventory.cancelSale(new CancelSaleCommand(venta.id, "Devolución del cliente", "supervisor"));
 
-        assertThatThrownBy(() -> inventory.cancelSale(venta.id, "Devolución del cliente", "supervisor"))
+        assertThatThrownBy(() -> inventory.cancelSale(
+                new CancelSaleCommand(venta.id, "Devolución del cliente", "supervisor")))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("ya está anulada");
         assertThat(lots.findById(lote.id).orElseThrow().quantity).isEqualByComparingTo("3");
@@ -74,7 +76,8 @@ class SaleCancellationTest extends DomainTestSupport {
         Lot lote = factory.receipt(product, front, "MOTIVO", "2", hoy.plusDays(5));
         Sale venta = factory.sell(front, product, "1", "cajera");
 
-        assertThatThrownBy(() -> inventory.cancelSale(venta.id, "   ", "supervisor"))
+        assertThatThrownBy(() -> inventory.cancelSale(
+                new CancelSaleCommand(venta.id, "   ", "supervisor")))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("Motivo de anulación");
 

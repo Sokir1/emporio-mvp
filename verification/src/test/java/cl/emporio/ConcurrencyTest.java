@@ -15,6 +15,8 @@ import cl.emporio.repository.UserRepository;
 import cl.emporio.service.BusinessClock;
 import cl.emporio.service.BusinessException;
 import cl.emporio.service.InventoryService;
+import cl.emporio.service.command.SaleLineInput;
+import cl.emporio.service.command.SellCommand;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -92,10 +94,10 @@ class ConcurrencyTest {
             return venta;
         });
 
-        Sale venta = inventory.sell(1L, List.of(
-                new InventoryService.SaleItem(20L, new BigDecimal("1")),
-                new InventoryService.SaleItem(5L, new BigDecimal("1")),
-                new InventoryService.SaleItem(5L, new BigDecimal("1"))), "EFECTIVO", "cajera");
+        Sale venta = inventory.sell(new SellCommand(1L, List.of(
+                new SaleLineInput(20L, new BigDecimal("1")),
+                new SaleLineInput(5L, new BigDecimal("1")),
+                new SaleLineInput(5L, new BigDecimal("1"))), "EFECTIVO", "cajera"));
 
         assertThat(venta.total).isEqualByComparingTo("3000");
         assertThat(loteCinco.quantity).isEqualByComparingTo("0");
@@ -118,13 +120,13 @@ class ConcurrencyTest {
         when(clock.today()).thenReturn(HOY);
         when(clock.now()).thenReturn(LocalDateTime.of(2026, 1, 15, 10, 0));
 
-        Sale primera = inventory.sell(1L, List.of(new InventoryService.SaleItem(7L, BigDecimal.ONE)),
-                "EFECTIVO", "cajera");
+        Sale primera = inventory.sell(new SellCommand(1L,
+                List.of(new SaleLineInput(7L, BigDecimal.ONE)), "EFECTIVO", "cajera"));
         assertThat(primera.total).isEqualByComparingTo("1000");
         assertThat(lote.quantity).isEqualByComparingTo("0");
 
-        assertThatThrownBy(() -> inventory.sell(1L, List.of(new InventoryService.SaleItem(7L, BigDecimal.ONE)),
-                "EFECTIVO", "cajera"))
+        assertThatThrownBy(() -> inventory.sell(new SellCommand(1L,
+                List.of(new SaleLineInput(7L, BigDecimal.ONE)), "EFECTIVO", "cajera")))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("Stock insuficiente");
         assertThat(lote.quantity.signum()).isZero();

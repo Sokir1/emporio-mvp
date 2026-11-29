@@ -1,9 +1,9 @@
 package cl.emporio;
 
-import cl.emporio.controller.Forms;
 import cl.emporio.model.*;
 import cl.emporio.repository.*;
 import cl.emporio.service.*;
+import cl.emporio.service.command.*;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -43,18 +43,19 @@ class InventoryTest {
             movements.deleteAllInBatch(); lines.deleteAllInBatch(); sales.deleteAllInBatch();
             lots.deleteAllInBatch(); products.deleteAllInBatch(); locations.deleteAllInBatch(); suppliers.deleteAllInBatch();
         });
-        Forms.ProductForm p=new Forms.ProductForm(); p.name="Almendras"; p.sku="ALM"; p.unit="kg"; p.minimumStock=n("2"); p.salePrice=n("1001");
-        product=inventory.saveProduct(null,p);
-        Forms.LocationForm f=new Forms.LocationForm(); f.name="Sala"; f.description="Estante A"; front=inventory.saveLocation(null,f);
-        f=new Forms.LocationForm(); f.name="Resguardo"; f.description="Estante B"; back=inventory.saveLocation(null,f);
+        ProductCommand p=new ProductCommand(null,"ALM","Almendras","Frutos secos","kg",n("2"),n("1001"),"");
+        product=inventory.saveProduct(p);
+        front=inventory.saveLocation(new LocationCommand(null,"Sala","Estante A"));
+        back=inventory.saveLocation(new LocationCommand(null,"Resguardo","Estante B"));
     }
     Lot receipt(String code,String qty,LocalDate expires) { return receipt(code,qty,expires,"APTO"); }
     Lot receipt(String code,String qty,LocalDate expires,String quality) {
-        Forms.ReceiptForm f=new Forms.ReceiptForm(); f.productId=product.id; f.locationId=front.id; f.code=code;
-        f.quantity=n(qty); f.receivedOn=clock.today(); f.expiresOn=expires; f.quality=quality; f.unitCost=n("500");
-        return inventory.receive(f,"admin");
+        ReceiveLotCommand f=new ReceiveLotCommand(product.id,front.id,null,code,n(qty),n("500"),
+            clock.today(),expires,quality,"Recepción "+code,"admin");
+        return inventory.receive(f);
     }
-    Sale sell(String qty) { return inventory.sell(front.id,List.of(new InventoryService.SaleItem(product.id,n(qty))),"EFECTIVO","admin"); }
+    Sale sell(String qty) { return inventory.sell(new SellCommand(front.id,
+        List.of(new SaleLineInput(product.id,n(qty))),"EFECTIVO","admin")); }
     static BigDecimal n(String value) { return new BigDecimal(value); }
 
     @Test void fefoConsumesNearestExpiryAndRoundsOncePerProduct() {
@@ -70,9 +71,10 @@ class InventoryTest {
     }
     @Test void failedMultilineSaleRollsBackEveryStockChangeAndAudit() {
         Lot lot=receipt("OK","2",null);
-        Forms.ProductForm f=new Forms.ProductForm(); f.sku="VACIO"; f.name="Sin existencias"; Product empty=inventory.saveProduct(null,f);
+        ProductCommand f=new ProductCommand(null,"VACIO","Sin existencias","Frutos secos","kg",BigDecimal.ZERO,BigDecimal.ZERO,"");
+        Product empty=inventory.saveProduct(f);
         long auditBefore=movements.count();
-        assertThatThrownBy(() -> inventory.sell(front.id,List.of(new InventoryService.SaleItem(product.id,n("1")),new InventoryService.SaleItem(empty.id,n("1"))),"EFECTIVO","admin")).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> inventory.sell(new SellCommand(front.id,List.of(new SaleLineInput(product.id,n("1")),new SaleLineInput(empty.id,n("1"))),"EFECTIVO","admin"))).isInstanceOf(BusinessException.class);
         assertThat(lots.findById(lot.id).orElseThrow().quantity).isEqualByComparingTo("2");
         assertThat(sales.count()).isZero(); assertThat(lines.count()).isZero(); assertThat(movements.count()).isEqualTo(auditBefore);
     }
@@ -85,21 +87,21 @@ class InventoryTest {
     }
     @Test void transferPreservesTraceabilityAndAdjustRequiresReason() {
         Lot lot=receipt("TRAZA","5",clock.today().plusDays(10));
-        inventory.transfer(lot.id,back.id,n("2"),"Reorganizar","admin");
+        inventory.transfer(new TransferCommand(lot.id,back.id,n("2"),"Reorganizar","admin"));
         List<Lot> all=lots.findByProductIdOrderByIdAsc(product.id);
         assertThat(all).hasSize(2); assertThat(all.get(0).quantity).isEqualByComparingTo("3");
         assertThat(all.get(1).code).isEqualTo("TRAZA"); assertThat(all.get(1).expiresOn).isEqualTo(lot.expiresOn);
         assertThat(all.get(1).quantity).isEqualByComparingTo("2");
-        assertThatThrownBy(() -> inventory.adjust(lot.id,n("0")," ","admin")).isInstanceOf(BusinessException.class);
-        inventory.adjust(lot.id,n("1.5"),"Merma identificada","admin");
+        assertThatThrownBy(() -> inventory.adjust(new AdjustStockCommand(lot.id,n("0")," ","admin"))).isInstanceOf(BusinessException.class);
+        inventory.adjust(new AdjustStockCommand(lot.id,n("1.5"),"Merma identificada","admin"));
         assertThat(lots.findById(lot.id).orElseThrow().quantity).isEqualByComparingTo("1.5");
         assertThat(movements.findTop200ByOrderByIdDesc().get(0).quantity).isEqualByComparingTo("-1.5");
     }
     @Test void cancellationRestoresOriginalLotsExactlyOnce() {
         Lot lot=receipt("DEV","3",null); Sale sale=sell("1.25");
-        inventory.cancelSale(sale.id,"Error de registro","admin");
+        inventory.cancelSale(new CancelSaleCommand(sale.id,"Error de registro","admin"));
         assertThat(lots.findById(lot.id).orElseThrow().quantity).isEqualByComparingTo("3");
-        assertThatThrownBy(() -> inventory.cancelSale(sale.id,"Otra vez","admin")).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> inventory.cancelSale(new CancelSaleCommand(sale.id,"Otra vez","admin"))).isInstanceOf(BusinessException.class);
         assertThat(queries.dashboard().salesToday()).isEqualByComparingTo("0");
     }
     @Test void unitAndDecimalValidationRejectsInvalidQuantities() {
@@ -135,16 +137,16 @@ class InventoryTest {
     }
     @Test void anonymousUsersMustLogIn() throws Exception { mvc.perform(get("/")).andExpect(status().is3xxRedirection()); mvc.perform(get("/login")).andExpect(status().isOk()); }
     @Test void passwordChangeChecksCurrentPasswordAndConfirmation() {
-        Forms.UserForm f=new Forms.UserForm(); f.username="passwordcheck"; f.displayName="Cuenta"; f.password="Initial-Password-456";
-        if (users.findByUsernameIgnoreCase(f.username).isPresent()) users.delete(users.findByUsernameIgnoreCase(f.username).orElseThrow());
+        UserCommand f=new UserCommand("passwordcheck","Cuenta","Initial-Password-456","VENTAS");
+        if (users.findByUsernameIgnoreCase(f.username()).isPresent()) users.delete(users.findByUsernameIgnoreCase(f.username()).orElseThrow());
         inventory.createUser(f);
-        String initial=users.findByUsernameIgnoreCase(f.username).orElseThrow().passwordHash;
-        assertThatThrownBy(() -> inventory.changePassword(f.username,"incorrecta","New-Password-456","New-Password-456")).isInstanceOf(BusinessException.class);
-        assertThatThrownBy(() -> inventory.changePassword(f.username,f.password,"New-Password-456","Diferente")).isInstanceOf(BusinessException.class);
-        assertThat(users.findByUsernameIgnoreCase(f.username).orElseThrow().passwordHash).isEqualTo(initial);
-        inventory.changePassword(f.username,f.password,"New-Password-456","New-Password-456");
-        assertThat(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().matches("New-Password-456",users.findByUsernameIgnoreCase(f.username).orElseThrow().passwordHash)).isTrue();
-        users.delete(users.findByUsernameIgnoreCase(f.username).orElseThrow());
+        String initial=users.findByUsernameIgnoreCase(f.username()).orElseThrow().passwordHash;
+        assertThatThrownBy(() -> inventory.changePassword(new PasswordChangeCommand(f.username(),"incorrecta","New-Password-456","New-Password-456"))).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> inventory.changePassword(new PasswordChangeCommand(f.username(),f.password(),"New-Password-456","Diferente"))).isInstanceOf(BusinessException.class);
+        assertThat(users.findByUsernameIgnoreCase(f.username()).orElseThrow().passwordHash).isEqualTo(initial);
+        inventory.changePassword(new PasswordChangeCommand(f.username(),f.password(),"New-Password-456","New-Password-456"));
+        assertThat(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().matches("New-Password-456",users.findByUsernameIgnoreCase(f.username()).orElseThrow().passwordHash)).isTrue();
+        users.delete(users.findByUsernameIgnoreCase(f.username()).orElseThrow());
     }
     @Test @WithMockUser(username="admin",roles="ADMIN") void httpSaleTokenPreventsDuplicateSubmission() throws Exception {
         receipt("TOKEN","3",null);
