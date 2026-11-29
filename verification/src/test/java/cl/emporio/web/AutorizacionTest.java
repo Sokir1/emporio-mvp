@@ -1,5 +1,6 @@
 package cl.emporio.web;
 
+import cl.emporio.api.ApiInventoryController;
 import cl.emporio.controller.EmporioController;
 import cl.emporio.service.command.SupplierCommand;
 import cl.emporio.model.Lot;
@@ -69,8 +70,8 @@ class AutorizacionTest extends WebTestSupport {
     }
 
     /**
-     * Tabla completa de rutas de {@link EmporioController} y
-     * {@link PaginaLoginBloqueadoController}. Si agregas una ruta, declárala aquí con su rol:
+     * Tabla completa de rutas de {@link EmporioController}, {@link PaginaLoginBloqueadoController}
+     * y {@link ApiInventoryController}. Si agregas una ruta, declárala aquí con su rol:
      * la prueba {@link #todaRutaDeclaraSuRol()} falla a propósito si no lo haces.
      */
     private static final List<Ruta> RUTAS = List.of(
@@ -107,7 +108,17 @@ class AutorizacionTest extends WebTestSupport {
         ruta("POST", "/proveedores", Rol.ADMIN),
         ruta("GET", "/usuarios", Rol.ADMIN),
         ruta("POST", "/usuarios", Rol.ADMIN),
-        ruta("GET", "/reportes/inventario.csv", Rol.ADMIN)
+        ruta("GET", "/reportes/inventario.csv", Rol.ADMIN),
+        // API REST versionada (/api/v1). La lectura y la venta son el uso diario de
+        // VENTAS; la conciliación de stock es una operación de administración.
+        ruta("GET", "/api/v1/products", Rol.AUTENTICADO),
+        ruta("GET", "/api/v1/products/{id}", Rol.AUTENTICADO),
+        ruta("GET", "/api/v1/alerts", Rol.AUTENTICADO),
+        ruta("GET", "/api/v1/sales", Rol.AUTENTICADO),
+        ruta("POST", "/api/v1/sales", Rol.AUTENTICADO),
+        ruta("GET", "/api/v1/movements", Rol.AUTENTICADO),
+        ruta("GET", "/api/v1/csrf", Rol.AUTENTICADO),
+        ruta("GET", "/api/v1/reconciliation", Rol.ADMIN)
     );
 
     private static Ruta ruta(String metodo, String patron, Rol rol) {
@@ -148,10 +159,19 @@ class AutorizacionTest extends WebTestSupport {
             .map(ruta -> Arguments.of(ruta.metodo(), ruta.patron()));
     }
 
-    @ParameterizedTest(name = "{0} {1} sin sesión redirige al login")
+    @ParameterizedTest(name = "{0} {1} sin sesión exige autenticación")
     @MethodSource("rutasNoPublicas")
-    @DisplayName("Toda ruta no pública exige sesión")
+    @DisplayName("Toda ruta no pública exige sesión; la API responde JSON 401")
     void sinSesionRedirigeAlLogin(String metodo, String patron) throws Exception {
+        if (patron.startsWith("/api/v1/")) {
+            // La API versionada nunca redirige a una página HTML: un cliente HTTP debe
+            // poder distinguir la falta de sesión de un error de permisos.
+            mvc.perform(peticion(metodo, concreta(patron)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.error").value("no_autenticado"));
+            return;
+        }
         mvc.perform(peticion(metodo, concreta(patron)))
             .andExpect(status().is3xxRedirection())
             .andExpect(redirectedUrlPattern("**/login"));
@@ -166,8 +186,15 @@ class AutorizacionTest extends WebTestSupport {
     @ParameterizedTest(name = "{0} {1} devuelve 403 a VENTAS")
     @MethodSource("rutasAdministrativas")
     @WithMockUser(username = "vendedor", roles = "VENTAS")
-    @DisplayName("VENTAS recibe 403 con la página de error en todas las rutas ADMIN")
+    @DisplayName("VENTAS recibe 403 en todas las rutas ADMIN; la API responde JSON")
     void ventasRecibe403EnRutasAdministrativas(String metodo, String patron) throws Exception {
+        if (patron.startsWith("/api/v1/")) {
+            mvc.perform(peticion(metodo, concreta(patron)))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.error").value("no_autorizado"));
+            return;
+        }
         mvc.perform(peticion(metodo, concreta(patron)))
             .andExpect(status().isForbidden())
             .andExpect(content().string(containsString("No tienes permiso")));
@@ -353,7 +380,8 @@ class AutorizacionTest extends WebTestSupport {
      */
     private static Set<String> rutasDelCodigo() {
         Set<String> rutas = new TreeSet<>();
-        for (Class<?> controlador : List.of(EmporioController.class, PaginaLoginBloqueadoController.class)) {
+        for (Class<?> controlador : List.of(EmporioController.class, PaginaLoginBloqueadoController.class,
+                ApiInventoryController.class)) {
             RequestMapping deClase = AnnotatedElementUtils.findMergedAnnotation(controlador, RequestMapping.class);
             String prefijo = deClase == null || deClase.value().length == 0 ? "" : deClase.value()[0];
             for (Method metodo : controlador.getDeclaredMethods()) {

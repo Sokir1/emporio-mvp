@@ -1,0 +1,253 @@
+package cl.emporio.api;
+
+import cl.emporio.model.Lot;
+import cl.emporio.model.Movement;
+import cl.emporio.model.Product;
+import cl.emporio.model.Sale;
+import cl.emporio.repository.LotRepository;
+import cl.emporio.repository.ProductRepository;
+import cl.emporio.service.BusinessClock;
+import cl.emporio.service.InventoryQueries;
+import cl.emporio.service.InventoryService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
+
+/**
+ * API REST versionada del Emporio ({@code /api/v1}).
+ *
+ * <p>Es una fachada JSON sobre los mismos servicios de inventario que usan las pantallas
+ * MVC: no duplica reglas de negocio ni escribe stock por su cuenta. La autorización se
+ * define en {@code SecurityConfig} y los errores se traducen a RFC 7807 en
+ * {@link ApiExceptionHandler}.</p>
+ *
+ * <p>Convenciones:</p>
+ * <ul>
+ *   <li>lectura y creación de ventas: cualquier usuario autenticado;</li>
+ *   <li>{@code GET /reconciliation}: solo ADMIN;</li>
+ *   <li>las escrituras requieren el token CSRF de la sesión. {@code GET /csrf} entrega el
+ *       valor y la cabecera a usar ({@code X-XSRF-TOKEN}); el mismo token viaja en la
+ *       cookie {@code XSRF-TOKEN}, igual que en las pantallas.</li>
+ * </ul>
+ */
+@Tag(name = "Inventario", description = "Productos, existencias, alertas, ventas, movimientos y auditoría")
+@RestController
+@RequestMapping("/api/v1")
+public class ApiInventoryController {
+
+    private final InventoryQueries queries;
+    private final InventoryService inventory;
+    private final ProductRepository products;
+    private final LotRepository lots;
+    private final ApiReconciliationService reconciliation;
+    private final BusinessClock clock;
+
+    public ApiInventoryController(InventoryQueries queries, InventoryService inventory,
+                                  ProductRepository products, LotRepository lots,
+                                  ApiReconciliationService reconciliation, BusinessClock clock) {
+        this.queries = queries;
+        this.inventory = inventory;
+        this.products = products;
+        this.lots = lots;
+        this.reconciliation = reconciliation;
+        this.clock = clock;
+    }
+
+    @Operation(summary = "Lista el catálogo con existencias físicas y disponibles")
+    @GetMapping("/products")
+    public ApiDtos.ProductPage products(
+        @RequestParam(defaultValue = "1") int page,
+        @RequestParam(defaultValue = "20") int size,
+        @RequestParam(defaultValue = "") String search,
+        @RequestParam(defaultValue = "") String category,
+        @RequestParam(defaultValue = "") String status) {
+        InventoryQueries.Pagina<InventoryQueries.StockRow> pagina =
+            queries.productos(page, size, search, category, status);
+        List<ApiDtos.ProductSummary> items = pagina.items().stream()
+            .map(ApiInventoryController::resumen)
+            .toList();
+        return new ApiDtos.ProductPage(items, pagina.page(), pagina.size(), pagina.total(), pagina.totalPages());
+    }
+
+    @Operation(summary = "Detalle de un producto con sus lotes")
+    @GetMapping("/products/{id}")
+    public ApiDtos.ProductDetail product(@PathVariable Long id) {
+        Product producto = products.findById(id)
+            .orElseThrow(() -> new ApiExceptionHandler.RecursoNoEncontradoException("Producto no encontrado."));
+        List<Lot> lotes = lots.findByProductIdOrderByIdAsc(id);
+        return new ApiDtos.ProductDetail(resumen(producto, lotes),
+            lotes.stream().map(this::detalle).toList());
+    }
+
+    @Operation(summary = "Alertas de stock bajo y de vencimiento próximo (14 días)")
+    @GetMapping("/alerts")
+    public ApiDtos.Alerts alerts() {
+        LocalDate hoy = clock.today();
+        InventoryQueries.Dashboard tablero = queries.dashboard();
+        List<ApiDtos.StockAlert> stockBajo = tablero.low().stream()
+            .map(ApiInventoryController::alerta)
+            .toList();
+        List<ApiDtos.ExpiryAlert> porVencer = tablero.expiring().stream()
+            .map(lote -> vencimiento(lote, hoy))
+            .toList();
+        return new ApiDtos.Alerts(hoy, stockBajo, porVencer);
+    }
+
+    @Operation(summary = "Ventas recientes, de la más nueva a la más antigua")
+    @GetMapping("/sales")
+    public ApiDtos.SalePage sales(
+        @RequestParam(defaultValue = "1") int page,
+        @RequestParam(defaultValue = "20") int size) {
+        InventoryQueries.Pagina<Sale> pagina = queries.ventas(page, size);
+        return new ApiDtos.SalePage(pagina.items().stream().map(ApiInventoryController::venta).toList(),
+            pagina.page(), pagina.size(), pagina.total(), pagina.totalPages());
+    }
+
+    @Operation(summary = "Registra una venta y descuenta stock por FEFO")
+    @PostMapping("/sales")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiDtos.SaleSummary sale(@Valid @RequestBody ApiDtos.SaleRequest peticion, Authentication autenticacion) {
+        List<InventoryService.SaleItem> items = peticion.items().stream()
+            .map(item -> new InventoryService.SaleItem(item.productId(), item.quantity()))
+            .toList();
+        Sale venta = inventory.sell(peticion.locationId(), items, peticion.paymentMethod(), actor(autenticacion));
+        return venta(venta);
+    }
+
+    @Operation(summary = "Historial de movimientos de inventario")
+    @GetMapping("/movements")
+    public ApiDtos.MovementPage movements(
+        @RequestParam(defaultValue = "1") int page,
+        @RequestParam(defaultValue = "20") int size) {
+        InventoryQueries.Pagina<Movement> pagina = queries.movimientos(page, size, null, null);
+        return new ApiDtos.MovementPage(
+            pagina.items().stream().map(ApiInventoryController::movimiento).toList(),
+            pagina.page(), pagina.size(), pagina.total(), pagina.totalPages());
+    }
+
+    @Operation(summary = "Auditoría de stock: suma de movimientos contra la existencia de cada lote")
+    @GetMapping("/reconciliation")
+    public ApiDtos.Reconciliation reconciliation() {
+        return reconciliation.reconciliation();
+    }
+
+    @Operation(summary = "Token CSRF para las escrituras de la API (también en la cookie XSRF-TOKEN)")
+    @GetMapping("/csrf")
+    public ApiDtos.CsrfTokenResponse csrf(@Parameter(hidden = true) CsrfToken token) {
+        return new ApiDtos.CsrfTokenResponse(token.getHeaderName(), token.getParameterName(), token.getToken());
+    }
+
+    // ------------------------------------------------------------- conversiones
+
+    private static ApiDtos.ProductSummary resumen(InventoryQueries.StockRow fila) {
+        Product producto = fila.product();
+        return new ApiDtos.ProductSummary(
+            producto.id, producto.sku, producto.name, producto.category, producto.unit,
+            producto.minimumStock, producto.salePrice, producto.active,
+            fila.physical(), fila.available(), fila.held(), fila.expired(),
+            fila.status(), fila.places(), fila.nextExpiry());
+    }
+
+    private ApiDtos.ProductSummary resumen(Product producto, List<Lot> lotes) {
+        LocalDate hoy = clock.today();
+        BigDecimal fisico = suma(lotes, lote -> true);
+        BigDecimal disponible = suma(lotes, lote -> InventoryService.available(lote, hoy));
+        BigDecimal retenido = suma(lotes, lote -> "RETENIDO".equals(lote.quality)
+            && (lote.expiresOn == null || !lote.expiresOn.isBefore(hoy)));
+        BigDecimal vencido = suma(lotes, lote -> lote.expiresOn != null && lote.expiresOn.isBefore(hoy));
+        String ubicaciones = lotes.stream()
+            .filter(lote -> lote.quantity != null && lote.quantity.signum() > 0)
+            .map(lote -> lote.location == null ? null : lote.location.name)
+            .filter(Objects::nonNull)
+            .distinct()
+            .sorted()
+            .collect(Collectors.joining(" · "));
+        LocalDate proximoVencimiento = lotes.stream()
+            .filter(lote -> InventoryService.available(lote, hoy))
+            .map(lote -> lote.expiresOn)
+            .filter(Objects::nonNull)
+            .min(LocalDate::compareTo)
+            .orElse(null);
+        String estado = disponible.signum() == 0 ? "AGOTADO"
+            : disponible.compareTo(producto.minimumStock) <= 0 ? "BAJO" : "NORMAL";
+        return new ApiDtos.ProductSummary(
+            producto.id, producto.sku, producto.name, producto.category, producto.unit,
+            producto.minimumStock, producto.salePrice, producto.active,
+            fisico, disponible, retenido, vencido, estado, ubicaciones, proximoVencimiento);
+    }
+
+    private ApiDtos.LotDetail detalle(Lot lote) {
+        return new ApiDtos.LotDetail(
+            lote.id, lote.code, lote.quantity, lote.unitCost, lote.receivedOn, lote.expiresOn, lote.quality,
+            lote.location == null ? null : lote.location.id,
+            lote.location == null ? null : lote.location.name,
+            lote.supplier == null ? null : lote.supplier.id,
+            lote.supplier == null ? null : lote.supplier.name,
+            InventoryService.available(lote, clock.today()));
+    }
+
+    private static ApiDtos.StockAlert alerta(InventoryQueries.StockRow fila) {
+        Product producto = fila.product();
+        return new ApiDtos.StockAlert(producto.id, producto.sku, producto.name, producto.unit,
+            fila.available(), producto.minimumStock, fila.status());
+    }
+
+    private static ApiDtos.ExpiryAlert vencimiento(Lot lote, LocalDate hoy) {
+        long dias = ChronoUnit.DAYS.between(hoy, lote.expiresOn);
+        return new ApiDtos.ExpiryAlert(
+            lote.id, lote.code,
+            lote.product == null ? null : lote.product.id,
+            lote.product == null ? null : lote.product.name,
+            lote.location == null ? null : lote.location.name,
+            lote.quantity, lote.expiresOn, dias, lote.expiresOn.isBefore(hoy), lote.quality);
+    }
+
+    private static ApiDtos.SaleSummary venta(Sale venta) {
+        return new ApiDtos.SaleSummary(venta.id, venta.createdAt, venta.actor, venta.paymentMethod,
+            venta.total, venta.cancelled, venta.cancellationReason);
+    }
+
+    private static ApiDtos.MovementSummary movimiento(Movement movimiento) {
+        Lot lote = movimiento.lot;
+        return new ApiDtos.MovementSummary(
+            movimiento.id, movimiento.createdAt, movimiento.kind, movimiento.quantity,
+            movimiento.actor, movimiento.reason,
+            lote == null ? null : lote.id,
+            lote == null ? null : lote.code,
+            lote == null || lote.product == null ? null : lote.product.id,
+            lote == null || lote.product == null ? null : lote.product.name,
+            lote == null || lote.location == null ? null : lote.location.name,
+            movimiento.sale == null ? null : movimiento.sale.id);
+    }
+
+    private static BigDecimal suma(List<Lot> lotes, Predicate<Lot> filtro) {
+        return lotes.stream()
+            .filter(filtro)
+            .map(lote -> lote.quantity == null ? BigDecimal.ZERO : lote.quantity)
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private static String actor(Authentication autenticacion) {
+        return autenticacion == null || autenticacion.getName() == null ? "api" : autenticacion.getName();
+    }
+}
