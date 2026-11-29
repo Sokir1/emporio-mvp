@@ -137,7 +137,19 @@ public class InventoryQueries {
         return lots.findExpiring(clock.today().plusDays(14));
     }
 
-    public record Dashboard(long productCount,long lowCount,long upcomingCount,long expiredCount,BigDecimal salesToday,BigDecimal stockValue,List<StockRow> low,List<Lot> expiring,List<DayTotal> week) {}
+    public record Dashboard(long productCount,long lowCount,long upcomingCount,long expiredCount,BigDecimal salesToday,BigDecimal stockValue,List<StockRow> low,List<Lot> expiring,List<DayTotal> week) {
+        public Dashboard {
+            low = low == null ? List.of() : List.copyOf(low);
+            expiring = expiring == null ? List.of() : List.copyOf(expiring);
+            week = week == null ? List.of() : List.copyOf(week);
+        }
+
+        // Copias defensivas: el record es inmutable, pero las listas de entrada
+        // podrían ser mutables y SpotBugs (EI_EXPOSE_REP/REP2) lo detecta.
+        @Override public List<StockRow> low() { return List.copyOf(low); }
+        @Override public List<Lot> expiring() { return List.copyOf(expiring); }
+        @Override public List<DayTotal> week() { return List.copyOf(week); }
+    }
     public record DayTotal(LocalDate date,BigDecimal total,int width) {}
     public Dashboard dashboard() {
         LocalDate today=clock.today();

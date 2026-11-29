@@ -65,7 +65,10 @@
         <configuration>
           <effort>Max</effort>
           <threshold>Medium</threshold>
-          <failOnError>false</failOnError>
+          <!-- Las únicas supresiones son las de spotbugs-exclude.xml (clases de
+               otras tareas); con failOnError=true un hallazgo nuevo rompe el build. -->
+          <excludeFilterFile>${project.basedir}/spotbugs-exclude.xml</excludeFilterFile>
+          <failOnError>true</failOnError>
         </configuration>
         <executions>
           <execution>

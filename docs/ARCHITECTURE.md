@@ -314,7 +314,7 @@ Por defecto el servidor escucha en `127.0.0.1:8080`; no publica TLS. Para produc
 | Área | Deuda actual | Impacto | Próximo paso |
 | --- | --- | --- | --- |
 | Paginación | `queries.stock()` carga todos los productos y lotes; las listas usan `findTop100/200` y el historial de producto se corta en 100 | Memoria y latencia crecen con el histórico | Paginar en SQL y filtrar en la base, no en memoria |
-| Operación y calidad | Actuator está en el build, pero no hay tablero ni logs correlacionados; la suite no tiene umbral de cobertura y SpotBugs no falla la compilación | Poca visibilidad operativa y regresiones silenciosas | Exponer health/métricas y fijar umbrales cuando la suite esté estable |
+| Operación y calidad | Resuelto: Prometheus/Grafana con perfil `observability`, dashboards versionados, logs correlacionados por `requestId`, umbral JaCoCo (87 % líneas / 83 % instrucciones) y SpotBugs con `failOnError=true` | — | Mantener el dashboard y los umbrales al agregar métricas o pruebas; ver [OBSERVABILIDAD.md](OBSERVABILIDAD.md) |
 | Bloqueo | El lock es por producto y sin timeout ni reintento | Serializa ventas de ubicaciones distintas; una transacción lenta bloquea | Medir contención y evaluar locks por lote o reintentos |
 | Migraciones | Solo existe `V1`; los tests H2 usan `create-drop` con Flyway apagado | La migración real solo se prueba contra MariaDB | Probar Flyway en Testcontainers y agregar `V2` cuando cambie el esquema |
 | Modelo | `payment_method` y `kind` se validan en Java, no con `CHECK`; el total no se verifica en SQL | Datos inconsistentes si se escribe fuera de la app | Endurecer con restricciones y pruebas de integridad |

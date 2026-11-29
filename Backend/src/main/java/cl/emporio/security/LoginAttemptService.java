@@ -30,7 +30,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * registros para que un flujo de usuarios inexistentes no haga crecer el mapa sin límite.</p>
  */
 @Component
-public class LoginAttemptService {
+public final class LoginAttemptService {
 
     private static final Logger log = LoggerFactory.getLogger(LoginAttemptService.class);
 

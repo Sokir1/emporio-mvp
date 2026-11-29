@@ -151,6 +151,37 @@
               <outputDirectory>${project.build.directory}/site/jacoco</outputDirectory>
             </configuration>
           </execution>
+          <!-- Umbral de regresión: la suite verificada al fijar esta regla cubre
+               87,50% de líneas y 83,34% de instrucciones. Se redondea hacia
+               abajo (87% / 83%) para no fallar por ruido de una línea, pero
+               cualquier retroceso real rompe `mvn verify`. El `report` se
+               ejecuta antes que `check` porque ambos están en verify. -->
+          <execution>
+            <id>check-cobertura</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>check</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <rule>
+                  <element>BUNDLE</element>
+                  <limits>
+                    <limit>
+                      <counter>LINE</counter>
+                      <value>COVEREDRATIO</value>
+                      <minimum>0.87</minimum>
+                    </limit>
+                    <limit>
+                      <counter>INSTRUCTION</counter>
+                      <value>COVEREDRATIO</value>
+                      <minimum>0.83</minimum>
+                    </limit>
+                  </limits>
+                </rule>
+              </rules>
+            </configuration>
+          </execution>
         </executions>
       </plugin>
       <plugin>
