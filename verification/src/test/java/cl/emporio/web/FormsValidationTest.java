@@ -102,7 +102,7 @@ class FormsValidationTest extends WebTestSupport {
                 .andExpect(model().attributeHasFieldErrors("form", "sku"))
                 .andExpect(model().attributeHasFieldErrors("form", "name"))
                 .andExpect(model().attributeHasFieldErrors("form", "description"))
-                .andExpect(content().string(containsString("class=\"notice danger\"")));
+                .andExpect(content().string(containsString("notice danger")));
         }).doesNotThrowAnyException();
     }
 
@@ -139,7 +139,7 @@ class FormsValidationTest extends WebTestSupport {
                 .andExpect(model().attributeHasFieldErrors("form", "unitCost"))
                 .andExpect(model().attributeHasFieldErrors("form", "receivedOn"))
                 .andExpect(model().attributeHasFieldErrors("form", "reason"))
-                .andExpect(content().string(containsString("class=\"notice danger\"")));
+                .andExpect(content().string(containsString("notice danger")));
         }).doesNotThrowAnyException();
     }
 

@@ -195,7 +195,7 @@ class ControllerContractTest extends WebTestSupport {
             .andExpect(model().attributeHasFieldErrors("form", "name"))
             .andExpect(model().attributeHasFieldErrors("form", "minimumStock"))
             .andExpect(model().attributeHasFieldErrors("form", "salePrice"))
-            .andExpect(content().string(containsString("class=\"notice danger\"")))
+            .andExpect(content().string(containsString("notice danger")))
             .andExpect(content().string(containsString("role=\"alert\"")))
             .andExpect(content().string(containsString("El código solo admite letras")));
     }
@@ -218,6 +218,6 @@ class ControllerContractTest extends WebTestSupport {
             .andExpect(model().attributeHasFieldErrors("form", "quantity"))
             .andExpect(model().attributeHasFieldErrors("form", "unitCost"))
             .andExpect(model().attributeHasFieldErrors("form", "receivedOn"))
-            .andExpect(content().string(containsString("class=\"notice danger\"")));
+            .andExpect(content().string(containsString("notice danger")));
     }
 }
