@@ -193,7 +193,7 @@ PERF|/bodega|consultas=3|ms=...
 Para contar SQL en la aplicación real:
 
 ```powershell
-java -jar Backend/target/emporio-1.0.0.jar `
+java -jar Backend/target/emporio-3.0.0.jar `
   --spring.jpa.properties.hibernate.generate_statistics=true `
   --logging.level.org.hibernate.engine.internal.StatisticalLoggingSessionEventListener=INFO
 ```

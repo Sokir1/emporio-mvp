@@ -1,6 +1,7 @@
 # Emporio · Ventas, inventario y bodega
 
 ![Java](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)
+![Versión](https://img.shields.io/badge/versi%C3%B3n-3.0.0-1f6feb)
 ![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.5.6-6DB33F?logo=springboot&logoColor=white)
 ![Thymeleaf](https://img.shields.io/badge/Thymeleaf-3.1-005F0F?logo=thymeleaf&logoColor=white)
 ![MariaDB](https://img.shields.io/badge/MariaDB-11.4-003545?logo=mariadb&logoColor=white)
@@ -121,6 +122,8 @@ Cuando `docker compose ps` muestre el servicio `app` como `healthy`, abre <http:
 
 Con el perfil de observabilidad (`docker compose --profile observability up -d`) se suman Prometheus en <http://127.0.0.1:9090> y Grafana en <http://127.0.0.1:3000>, con el dashboard `emporio-inventario` ya provisionado. La guía está en [docs/OBSERVABILIDAD.md](docs/OBSERVABILIDAD.md).
 
+**Presupuesto de memoria:** el servicio `app` corre con `mem_limit: 512m` y la imagen fija el dimensionado de la JVM para no rozar el límite: `-XX:MaxRAMPercentage=35.0 -XX:InitialRAMPercentage=10.0 -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=64m`. Con tráfico autenticado el RSS medido fue **388 MiB** en el smoke y **429,9 MiB** bajo una carga sostenida de **50 req/s**, ambos dentro de los 512 MB. No repitas `-XX:MaxRAMPercentage` en `JAVA_OPTS`: la línea de comandos gana sobre `JAVA_TOOL_OPTIONS` y el límite del contenedor dejaría de respetarse. El detalle está en [docs/DESPLIEGUE.md](docs/DESPLIEGUE.md).
+
 **Qué está verificado:** la compilación del backend, SpotBugs en cero y la suite de `verification` con H2 se ejecutaron en este repositorio con el Maven Wrapper (ver [Verificación](#verificación)). La ruta Docker requiere Docker Desktop y se comprueba con los comandos de `docs/DESPLIEGUE.md`; la suite rápida no levanta contenedores, mientras que las pruebas etiquetadas `mariadb-it` usan Testcontainers y se ejecutan aparte.
 
 ### Vía manual con Maven
@@ -135,7 +138,7 @@ $env:DB_USER = 'emporio_app'
 $env:DB_PASSWORD = 'tu_clave_local'
 $env:ADMIN_PASSWORD = 'elige_una_clave_inicial_de_12_o_mas_caracteres'
 
-java -jar Backend/target/emporio-1.0.0.jar
+java -jar Backend/target/emporio-3.0.0.jar
 ```
 
 En Linux o macOS usa `./mvnw` y `export` en lugar de `$env:`. Abre <http://127.0.0.1:8080>; el usuario inicial es `admin` y la contraseña es la que definiste en `ADMIN_PASSWORD`. Esa clave se usa solo al crear la primera cuenta: si la base ya tiene usuarios, no reemplaza una contraseña existente. La contraseña debe tener entre 12 caracteres y 72 bytes.
@@ -151,6 +154,8 @@ $env:MAVEN_OPTS = '-Xmx512m'
 ```
 
 `Backend/pom.xml verify` compila, empaqueta y ejecuta **SpotBugs** con `effort=Max` y `failOnError=true`: el análisis debe quedar en cero y cualquier hallazgo nuevo rompe el build (`Backend/spotbugs-exclude.xml` solo documenta falsos positivos justificados). `verification/pom.xml verify` compila las fuentes reales de `Backend/src/main/java`, carga las vistas de `Frontend` y ejecuta la suite con H2 en memoria; no necesita MariaDB ni Docker. El **umbral JaCoCo** (87 % de líneas y 83 % de instrucciones) falla el build ante una regresión, y `ArchitectureRulesTest` (ArchUnit) impide que `service`, `model` o `repository` dependan de `controller`, `web` o `api`. Al terminar queda el reporte en `verification/target/site/jacoco/index.html`.
+
+**Resultado verificado de la 3.0.0** (Windows, Temurin 25, `MAVEN_OPTS=-Xmx512m`): la suite rápida reporta **232 pruebas, 0 fallos, 0 errores** sobre **100 clases de producción**, con **89,41 % de cobertura de líneas** (1.519 de 1.699), **86,52 % de instrucciones** (10.215 de 11.806) y **65,18 % de ramas** (599 de 919); el umbral de 87 %/83 % se cumple. `Backend` termina con **SpotBugs en 0 bugs** y `BUILD SUCCESS`, y la integración con MariaDB 11.4 vía Testcontainers suma **5 pruebas** (`MariaDbSmokeIT` + `MariaDbFullFlowIT`), también en verde.
 
 Para ejecutar las mismas pruebas contra MariaDB, apunta las variables a una base de pruebas **vacía y exclusiva** (las pruebas vacían tablas de inventario):
 
@@ -174,8 +179,9 @@ Las pruebas de integración etiquetadas `mariadb-it` corren aparte con Testconta
 | `Frontend/` | 18 plantillas Thymeleaf, CSS, JavaScript y la marca SVG |
 | `Escritorio/` | Código C# de Windows Forms + WebView2, abridores y scripts de arranque, respaldo y parada |
 | `verification/` | Módulo Maven independiente que compila las fuentes de `Backend` y ejecuta las pruebas del sistema sobre H2 o MariaDB |
-| `docs/` | Arquitectura, ADRs, modelo de datos, compilación, despliegue, observabilidad y concurrencia |
-| `docs/adr/` | Decisiones de arquitectura en formato MADR |
+| `docs/` | Arquitectura, ADRs, modelo de datos, compilación, despliegue, observabilidad, concurrencia y runbook de incidentes |
+| `docs/adr/` | Diez decisiones de arquitectura en formato MADR (`0001`–`0010`) |
+| `docs/RUNBOOK-INCIDENTES.md` | Respuesta a incidentes: restauración, bloqueos, conciliación y credenciales |
 | `.github/workflows/ci.yml` | Compilación, verificación, cobertura, integración con MariaDB y validación de Docker |
 | `docker-compose.yml` y `Backend/Dockerfile` | Arranque de la aplicación y MariaDB con Docker Compose |
 | `docker/observability/` | Prometheus, datasource de Grafana y dashboard versionado (perfil `observability`) |
@@ -197,7 +203,8 @@ La validación con las personas del negocio, su catálogo y sus reglas operativa
 
 - [Arquitectura](docs/ARCHITECTURE.md): contexto, contenedores, modelo de datos, flujos y concurrencia.
 - [Modelo de datos](docs/MODELO-DE-DATOS.md): diccionario de todas las tablas y columnas.
-- [Decisiones de arquitectura](docs/adr/): seis ADR en formato MADR.
+- [Decisiones de arquitectura](docs/adr/): diez ADR en formato MADR (`0001`–`0010`).
+- [Runbook de incidentes](docs/RUNBOOK-INCIDENTES.md): severidades, restauración verificada, esperas por `SELECT ... FOR UPDATE`, conciliación de stock y rotación de credenciales.
 - [Compilación y pruebas](docs/BUILD.md): build, pruebas rápidas, MariaDB/Testcontainers y JaCoCo.
 - [Observabilidad](docs/OBSERVABILIDAD.md): Prometheus, Grafana, métricas JVM/HTTP/negocio y logs correlacionados.
 - [Concurrencia y benchmark](docs/CONCURRENCIA-Y-BENCHMARK.md): pruebas de estrés, invariantes y mediciones.

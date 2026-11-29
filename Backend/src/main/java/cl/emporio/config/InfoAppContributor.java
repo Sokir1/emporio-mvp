@@ -33,7 +33,7 @@ public class InfoAppContributor implements InfoContributor {
             ObjectProvider<BuildProperties> buildInfo,
             @Value("${info.app.name:emporio}") String nombre,
             @Value("${info.app.description:Sistema de ventas, inventario y bodega del Emporio}") String descripcion,
-            @Value("${info.app.version:1.0.0}") String versionFallback) {
+            @Value("${info.app.version:3.0.0}") String versionFallback) {
         this.buildInfo = buildInfo;
         this.nombre = nombre;
         this.descripcion = descripcion;

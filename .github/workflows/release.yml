@@ -1,7 +1,7 @@
 name: Release
 
 # Publica un release de GitHub cuando se empuja un tag v*.
-# El jar lo construye Backend/pom.xml: Backend/target/emporio-1.0.0.jar.
+# El jar lo construye Backend/pom.xml: Backend/target/emporio-3.0.0.jar.
 on:
   push:
     tags:
@@ -36,7 +36,7 @@ jobs:
         run: ./mvnw -B -ntp -f Backend/pom.xml package
 
       - name: Comprobar el jar
-        run: test -f Backend/target/emporio-1.0.0.jar
+        run: test -f Backend/target/emporio-3.0.0.jar
 
       - name: Crear release con notas autogeneradas
         env:
@@ -44,10 +44,10 @@ jobs:
         run: |
           # Idempotente: si la release ya existe, se actualiza el jar en vez de fallar.
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" Backend/target/emporio-1.0.0.jar --clobber
+            gh release upload "$GITHUB_REF_NAME" Backend/target/emporio-3.0.0.jar --clobber
           else
             gh release create "$GITHUB_REF_NAME" \
-              Backend/target/emporio-1.0.0.jar \
+              Backend/target/emporio-3.0.0.jar \
               --title "Emporio $GITHUB_REF_NAME" \
               --generate-notes \
               --verify-tag

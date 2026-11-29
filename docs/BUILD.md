@@ -24,11 +24,11 @@ integración real contra MariaDB con Testcontainers, generar el reporte de cober
 .\mvnw.cmd -B -ntp -f Backend/pom.xml clean package
 ```
 
-Resultado: `Backend/target/emporio-1.0.0.jar` (jar ejecutable de Spring Boot). El build-info queda
+Resultado: `Backend/target/emporio-3.0.0.jar` (jar ejecutable de Spring Boot). El build-info queda
 en `Backend/target/classes/META-INF/build-info.properties` y el jar se ejecuta con:
 
 ```powershell
-java -jar Backend/target/emporio-1.0.0.jar
+java -jar Backend/target/emporio-3.0.0.jar
 ```
 
 `package` no ejecuta SpotBugs.
@@ -43,6 +43,10 @@ Usa el perfil `test` (`verification/src/test/resources/application-test.properti
 memoria. Los tests etiquetados `mariadb-it` quedan excluidos por defecto: el build rápido no
 levanta contenedores ni necesita el daemon de Docker encendido. El `verify` exige además el
 umbral JaCoCo y deja el reporte en `verification/target/site/jacoco/`.
+
+En la versión **3.0.0** la suite rápida reporta **232 tests, 0 fallos, 0 errores** sobre **100
+clases de producción**, con **89,41 % de líneas** (1.519 de 1.699), **86,52 % de instrucciones**
+(10.215 de 11.806) y **65,18 % de ramas** (599 de 919).
 
 ## Pruebas de integración con MariaDB (Testcontainers)
 
@@ -80,7 +84,7 @@ Salida esperada (recortada):
 [INFO] Testcontainers version: 1.21.4
 [INFO] Connected to docker: Server Version: 29.9.2, API Version: 1.56
 [INFO] Creating container for image: mariadb:11.4
-[INFO] Flyway ... Successfully applied 2 migrations to schema `emporio_it`, now at version v2
+[INFO] Flyway ... Successfully applied 3 migrations to schema `emporio_it`, now at version v3
 [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- in Humo de MariaDB real (Testcontainers)
 [INFO] Running Flujo completo sobre MariaDB 11.4 real (Testcontainers)
 [INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0 -- in Flujo completo sobre MariaDB 11.4 real (Testcontainers)

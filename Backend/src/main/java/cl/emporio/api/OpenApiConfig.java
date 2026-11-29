@@ -19,7 +19,7 @@ public class OpenApiConfig {
     OpenAPI emporioOpenApi() {
         return new OpenAPI().info(new Info()
             .title("Emporio API")
-            .version("1.0.0")
+            .version("3.0.0")
             .description("""
                 API REST versionada del Emporio Frutos Secos y Quesos de Ovalle.
 

@@ -52,7 +52,7 @@ El módulo usa H2 en memoria para las pruebas rápidas y un perfil MariaDB (`mar
 - El módulo declara las mismas versiones de Spring Boot que el backend; una actualización debe tocar ambos poms.
 - `sourceDirectory` y los `<resources>` usan rutas relativas al repositorio, no al directorio del módulo.
 - Los tests rápidos usan H2; los de MariaDB usan un perfil o Testcontainers y no deben apuntar a una base real.
-- El jar que genera el plugin de Spring Boot no es el artefacto de despliegue; el artefacto es `Backend/target/emporio-1.0.0.jar`.
+- El jar que genera el plugin de Spring Boot no es el artefacto de despliegue; el artefacto es `Backend/target/emporio-3.0.0.jar`.
 - Si se agrega un test que necesite una dependencia nueva, se declara en `verification/pom.xml`, no en `Backend`.
 
 ## Referencias

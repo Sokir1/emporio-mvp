@@ -319,6 +319,7 @@ Con `JAVA_TOOL_OPTIONS` al 35 % de la memoria del contenedor, 512 MB dejan unos
 179 MB para el heap y el resto queda para Metaspace, code cache, pilas de hilos y
 estructuras del recolector. En el smoke de RC1 (MariaDB 11.4 + Compose) el
 contenedor `app` midió **388 MiB de RSS** con tráfico autenticado (76 % del
+límite) y **429,9 MiB** bajo una carga sostenida de **50 req/s** (84 % del
 límite); con el 70 % anterior medía **505 MiB (98 %)** y cualquier ráfaga lo
 habría llevado al OOM kill. No bajes el `mem_limit` de la aplicación por debajo
 de 512 MB ni subas el heap sin contar el ~140 MB que ocupan Metaspace y code

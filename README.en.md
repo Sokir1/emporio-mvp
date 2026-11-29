@@ -1,6 +1,7 @@
 # Emporio · Sales, inventory and warehouse
 
 ![Java](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)
+![Version](https://img.shields.io/badge/version-3.0.0-1f6feb)
 ![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.5.6-6DB33F?logo=springboot&logoColor=white)
 ![Thymeleaf](https://img.shields.io/badge/Thymeleaf-3.1-005F0F?logo=thymeleaf&logoColor=white)
 ![MariaDB](https://img.shields.io/badge/MariaDB-11.4-003545?logo=mariadb&logoColor=white)
@@ -143,6 +144,8 @@ docker compose --profile observability up -d --build
 
 That adds Prometheus on <http://127.0.0.1:9090> and Grafana on <http://127.0.0.1:3000>, with the `emporio-inventario` dashboard already provisioned. Credentials come from `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD`; Prometheus scrapes `/actuator/prometheus` every 15 seconds with an ADMIN HTTP Basic user and 15-day retention. The full guide is in [docs/OBSERVABILIDAD.md](docs/OBSERVABILIDAD.md).
 
+**Memory budget:** the `app` service runs with `mem_limit: 512m` and the image pins the JVM sizing so it does not rub against that ceiling: `-XX:MaxRAMPercentage=35.0 -XX:InitialRAMPercentage=10.0 -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=64m`. Under authenticated traffic the measured RSS was **388 MiB** in the smoke run and **429.9 MiB** under a sustained **50 req/s** load, both inside 512 MB. Do not repeat `-XX:MaxRAMPercentage` in `JAVA_OPTS`: the command line wins over `JAVA_TOOL_OPTIONS` and the container limit stops being respected. Details are in [docs/DESPLIEGUE.md](docs/DESPLIEGUE.md).
+
 **What has actually been verified:** the backend build with SpotBugs at zero, the `verification` fast suite with its coverage gate, and the tagged MariaDB suite with Testcontainers were run on the v3.0 integration line (see [Verification](#verification)). The Docker path needs Docker Desktop and is exercised with the commands in `docs/DESPLIEGUE.md`; the fast suite starts no containers.
 
 ### Manual Maven run
@@ -157,7 +160,7 @@ $env:DB_USER = 'emporio_app'
 $env:DB_PASSWORD = 'your_local_password'
 $env:ADMIN_PASSWORD = 'pick_an_initial_password_of_12_or_more_characters'
 
-java -jar Backend/target/emporio-1.0.0.jar
+java -jar Backend/target/emporio-3.0.0.jar
 ```
 
 On Linux or macOS use `./mvnw` and `export` instead of `$env:`. Open <http://127.0.0.1:8080>; the initial username is `admin` and the password is the one you set in `ADMIN_PASSWORD`. That password is only used when creating the first account: if the database already has users, it does not replace an existing password. The initial administrator password must be between 12 characters and 72 bytes.
@@ -175,7 +178,7 @@ Flyway creates the schema, Hibernate validates it, and the application listens o
 
 `Backend/pom.xml clean verify` compiles, packages and runs **SpotBugs** with `effort=Max` and `failOnError=true`: the analysis must stay at **0 bugs**, and any new finding breaks the build. `Backend/spotbugs-exclude.xml` only documents justified false positives (the injected `EntityManager`, a Spring-bound form field and the immutable API DTO lists).
 
-`verification/pom.xml clean verify` compiles the real sources from `Backend/src/main/java`, loads the views from `Frontend` and runs the suite on in-memory H2. It needs neither MariaDB nor Docker. On the v3.0 integration branch (`v3/emp-rc1`, 2026-11-29) it reports **227 tests, 0 failures, 0 errors** across **100 production classes**, with **89.4% line coverage** (1,519 of 1,699 lines), **86.5% instruction coverage** (10,215 of 11,806 instructions) and **65.2% branch coverage** (599 of 919 branches). The build **enforces 87% lines and 83% instructions**; the current values clear the gate. The report is written to `verification/target/site/jacoco/index.html`.
+`verification/pom.xml clean verify` compiles the real sources from `Backend/src/main/java`, loads the views from `Frontend` and runs the suite on in-memory H2. It needs neither MariaDB nor Docker. On the v3.0.0 release (2026-11-29) it reports **232 tests, 0 failures, 0 errors** across **100 production classes**, with **89.41% line coverage** (1,519 of 1,699 lines), **86.52% instruction coverage** (10,215 of 11,806 instructions) and **65.18% branch coverage** (599 of 919 branches). The build **enforces 87% lines and 83% instructions**; the current values clear the gate. The report is written to `verification/target/site/jacoco/index.html`.
 
 `ArchitectureRulesTest` runs four ArchUnit rules over all of `cl.emporio`: `service`, `model` and `repository` may not depend on `controller`, `web` or `api`; `model` may not depend on `service` or `repository`; and `api` may not reuse `controller` or `web`. A new class in any of those packages is covered without extra configuration.
 
@@ -211,8 +214,9 @@ GitHub Actions runs the build and the fast suite on Java 21 (plus Java 25 on pus
 | `Escritorio/` | C# Windows Forms + WebView2 code, launchers and startup, backup and shutdown scripts |
 | `verification/` | Independent Maven module that compiles `Backend` sources and runs the system tests on H2 or MariaDB |
 | `docker/observability/` | Prometheus configuration, Grafana provisioning and the versioned `emporio-inventario` dashboard |
-| `docs/` | Architecture, ADRs, data model, build, security, deployment, performance, observability, concurrency and desktop guide |
-| `docs/adr/` | Six architecture decisions in MADR format |
+| `docs/` | Architecture, ADRs, data model, build, security, deployment, performance, observability, concurrency, desktop guide and the incident runbook |
+| `docs/adr/` | Ten architecture decisions in MADR format (`0001`–`0010`) |
+| `docs/RUNBOOK-INCIDENTES.md` | Incident response: verified restore, lock waits, stock reconciliation and credential rotation |
 | `.github/workflows/ci.yml` | Build, coverage, MariaDB integration and Docker image validation |
 | `docker-compose.yml` and `Backend/Dockerfile` | Application and MariaDB startup, plus the optional observability profile |
 
@@ -234,7 +238,8 @@ Validation with the people who run the business, their catalog and their operati
 
 - [Architecture](docs/ARCHITECTURE.md): context, containers, data model, flows, layers and concurrency.
 - [Data model](docs/MODELO-DE-DATOS.md): dictionary of every table and column.
-- [Architecture decisions](docs/adr/): six ADRs in MADR format.
+- [Architecture decisions](docs/adr/): ten ADRs in MADR format (`0001`–`0010`).
+- [Incident runbook](docs/RUNBOOK-INCIDENTES.md): severity levels, verified restore, `SELECT ... FOR UPDATE` waits, stock reconciliation and credential rotation.
 - [Build and tests](docs/BUILD.md): build, fast tests, MariaDB/Testcontainers, JaCoCo and SpotBugs.
 - [Performance and pagination](docs/RENDIMIENTO.md): SQL pagination, indexes, V3 constraints and query counts.
 - [Observability](docs/OBSERVABILIDAD.md): Actuator, Prometheus, Grafana, metrics and correlated logs.

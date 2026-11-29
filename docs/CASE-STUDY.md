@@ -4,14 +4,14 @@
 
 Emporio is a complete web application for *Emporio Frutos Secos y Quesos / Comercializadora Ángel*, a small retailer selling dried fruit, cheese, seeds and dehydrated goods. It provides lot-level inventory, FEFO consumption, auditable stock movements and a Windows desktop package that runs entirely on the shop's own PC. Version 3.0 adds a versioned REST API, an executive report with a reconciliation check, an optional Prometheus/Grafana stack and a build that enforces architecture rules, static analysis and coverage.
 
-This document is written for technical reviewers. Every class, method, test and file path cited here exists in the repository or on the named v3.0 integration branch (`v3/emp-rc1`); the design documents and ADRs are linked at the end.
+This document is written for technical reviewers. Every class, method, test and file path cited here exists in the repository at tag `v3.0.0`; the design documents and ADRs are linked at the end.
 
 | | |
 | --- | --- |
 | **Role** | End-to-end delivery — domain modelling, backend, web UI, REST API, tests, packaging, deployment |
 | **Stack** | Java 21, Spring Boot 3.5.6, Spring MVC + Thymeleaf, Spring Data JPA/Hibernate, Flyway, MariaDB 11.4, springdoc OpenAPI, Actuator/Micrometer, Prometheus + Grafana, Docker Compose, C# WinForms + WebView2 |
 | **Scale** | Single business, two roles, eight domain tables, three Flyway migrations, eight API operations |
-| **Verification** | Independent Maven module compiling the real backend sources; 227-test H2 fast suite; security-hardening, stress and MariaDB full-flow suites; ArchUnit; SpotBugs at zero; JaCoCo gate; GitHub Actions |
+| **Verification** | Independent Maven module compiling the real backend sources; 232-test H2 fast suite; security-hardening, stress and MariaDB full-flow suites; ArchUnit; SpotBugs at zero; JaCoCo gate; GitHub Actions |
 | **Docs** | `README.en.md`, `docs/ARCHITECTURE.md`, `docs/RENDIMIENTO.md`, `docs/OBSERVABILIDAD.md`, `docs/CONCURRENCIA-Y-BENCHMARK.md`, `docs/SEGURIDAD.md`, six MADR ADRs |
 
 ---
@@ -174,7 +174,7 @@ Two execution modes:
 - **Fast suite (default)** — `application-test.properties` uses H2 in `MODE=MariaDB` with `ddl-auto=create-drop` and Flyway disabled. No Docker, no external database. Run with `./mvnw -f verification/pom.xml verify`; JaCoCo writes `verification/target/site/jacoco/index.html`.
 - **Real MariaDB** — `MariaDbSmokeIT` and `MariaDbFullFlowIT` are tagged `mariadb-it`, excluded from the fast build. They start a `mariadb:11.4` Testcontainer, inject the JDBC URL with `@DynamicPropertySource`, enable Flyway and set `ddl-auto=validate`. The smoke test verifies a single sale (product, location and a 10 kg lot; a 0.250 kg sale for **$250**; stock at **9.750 kg**; one sale line and one `VENTA` movement, checked with `JdbcTemplate`). The full-flow suite goes further: Flyway `V1`–`V3`, the twelve V2/V3 indexes, multi-lot FEFO with rollback, eight concurrent sales in inverted order, and cancellation across three lots — see §13.
 
-The module is also the home of the quality gates. `verify` runs `jacoco:check` with a bundle rule of **87% lines and 83% instructions**; `ArchitectureRulesTest` runs four ArchUnit rules over the whole `cl.emporio` package; and `Backend/pom.xml verify` runs SpotBugs with `failOnError=true`. In the `v3/emp-rc1` integration branch the fast suite reports **227 tests across 100 production classes**, with **89.4% line**, **86.5% instruction** and **65.2% branch** coverage. The MariaDB tag adds **5 tests**.
+The module is also the home of the quality gates. `verify` runs `jacoco:check` with a bundle rule of **87% lines and 83% instructions**; `ArchitectureRulesTest` runs four ArchUnit rules over the whole `cl.emporio` package; and `Backend/pom.xml verify` runs SpotBugs with `failOnError=true`. In the v3.0.0 release the fast suite reports **232 tests across 100 production classes**, with **89.41% line**, **86.52% instruction** and **65.18% branch** coverage. The MariaDB tag adds **5 tests**.
 
 ### Evidence
 
@@ -333,7 +333,7 @@ The first release had Actuator on the classpath but no dashboard, no correlated 
 - `Backend/src/main/java/cl/emporio/config/ActuatorSecurityConfig.java` and `application.properties` (`management.endpoints.web.exposure.include=health,info,metrics,prometheus`, histogram and application tag).
 - `Backend/src/main/java/cl/emporio/security/` — correlation, user MDC, access log and the login-lockout counter.
 - `docs/OBSERVABILIDAD.md` — stack, endpoints, PromQL examples, dashboard, log correlation and the stack's limits.
-- `mvn verify` output: SpotBugs `BugInstance size is 0`; JaCoCo `All coverage checks have been met`; 227 tests, 0 failures.
+- `mvn verify` output: SpotBugs `BugInstance size is 0`; JaCoCo `All coverage checks have been met`; 232 tests, 0 failures.
 
 ### Tradeoffs
 
@@ -359,7 +359,7 @@ The test prints `STRESS|...` lines with counts and timings, asserts exact counts
 
 ### Evidence
 
-`docs/CONCURRENCIA-Y-BENCHMARK.md` records a seven-run stability check: 14/14 crossed sales, 1/11 cancellations, 20/20 mixed operations, **0 timeouts and 0 errors in every run**. Wall times ranged from 163–364 ms for crossed sales, 18–74 ms for cancellation and 144–603 ms for mixed operations on the benchmark machine (Windows, Temurin 25, H2 2.3.232 in MariaDB mode). The full fast suite that includes this class reported **160 tests** at the time of the benchmark and **227 tests** after the final integration; the current run is in §18.
+`docs/CONCURRENCIA-Y-BENCHMARK.md` records a seven-run stability check: 14/14 crossed sales, 1/11 cancellations, 20/20 mixed operations, **0 timeouts and 0 errors in every run**. Wall times ranged from 163–364 ms for crossed sales, 18–74 ms for cancellation and 144–603 ms for mixed operations on the benchmark machine (Windows, Temurin 25, H2 2.3.232 in MariaDB mode). The full fast suite that includes this class reported **160 tests** at the time of the benchmark and **232 tests** after the final integration; the current run is in §18.
 
 ### Tradeoffs
 
@@ -514,12 +514,13 @@ Validation with the business's own staff, catalog and operating rules is still r
 | `docker/observability/` | Prometheus config, Grafana provisioning and the versioned dashboard |
 | `Escritorio/Emporio.ps1`, `Escritorio/Emporio.cs` | Local runtime supervision and WebView2 shell |
 | `docs/ARCHITECTURE.md`, `docs/RENDIMIENTO.md`, `docs/OBSERVABILIDAD.md`, `docs/CONCURRENCIA-Y-BENCHMARK.md`, `docs/SEGURIDAD.md`, `docs/adr/` | Design rationale, measurements, operations, stress evidence, threat model and decision records |
+| `docs/RUNBOOK-INCIDENTES.md` | Incident response: verified restore, lock waits, stock reconciliation and credential rotation |
 
 ### Reproduce the verification
 
 ```bash
 ./mvnw -B -f Backend/pom.xml clean verify       # compile, package, SpotBugs must be 0
-./mvnw -B -f verification/pom.xml clean verify  # 227 tests, coverage gate, ArchUnit
+./mvnw -B -f verification/pom.xml clean verify  # 232 tests, coverage gate, ArchUnit
 ./mvnw -B -f verification/pom.xml verify -Dgroups=mariadb-it -DexcludedGroups=   # 5 tests, Docker
 ```
 
@@ -527,12 +528,12 @@ The fast suite needs only JDK 21. The tagged MariaDB suite starts `mariadb:11.4`
 
 ### Verified runs
 
-Executed on 2026-11-29 against the `v3/emp-rc1` integration branch:
+Executed on 2026-11-29 on the `v3.0.0` release (Windows, Temurin 25, `MAVEN_OPTS=-Xmx512m`):
 
 | Run | Result |
 | --- | --- |
-| Fast suite (`verification/pom.xml clean verify`) | **227 tests**, 0 failures/errors, **100 production classes**, BUILD SUCCESS |
-| JaCoCo | **89.4% lines** (1,519/1,699), **86.5% instructions** (10,215/11,806), **65.2% branches** (599/919); gate 87%/83% met |
+| Fast suite (`verification/pom.xml clean verify`) | **232 tests**, 0 failures/errors, **100 production classes**, BUILD SUCCESS |
+| JaCoCo | **89.41% lines** (1,519/1,699), **86.52% instructions** (10,215/11,806), **65.18% branches** (599/919); gate 87%/83% met |
 | SpotBugs (`Backend/pom.xml clean verify`) | **0 bugs**, `failOnError=true`, BUILD SUCCESS |
 | ArchUnit (`ArchitectureRulesTest`) | **4 rules**, 0 violations |
 | MariaDB integration (`-Dgroups=mariadb-it -DexcludedGroups=`) | **5 tests** (1 smoke + 4 full-flow), 0 failures/errors, BUILD SUCCESS |

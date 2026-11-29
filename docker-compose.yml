@@ -39,7 +39,7 @@ services:
     build:
       context: .
       dockerfile: Backend/Dockerfile
-    image: emporio-app:1.0.0
+    image: emporio-app:3.0.0
     environment:
       # Dentro del contenedor la aplicación siempre escucha en 8080; APP_PORT
       # solo cambia el puerto publicado en el equipo anfitrión (ver `ports`).

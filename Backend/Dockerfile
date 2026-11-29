@@ -1,7 +1,7 @@
 # Emporio · imagen de la aplicación Spring Boot.
 # El contexto de build es la RAÍZ del repositorio, no Backend/:
 # el pom de Backend declara ../Frontend como recurso y necesita esa ruta relativa.
-#   docker build -f Backend/Dockerfile -t emporio-app:1.0.0 .
+#   docker build -f Backend/Dockerfile -t emporio-app:3.0.0 .
 
 # ---------- Etapa 1: compilación ----------
 FROM maven:3.9-eclipse-temurin-21 AS build

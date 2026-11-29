@@ -269,7 +269,7 @@ class ApiV1ContractTest extends WebTestSupport {
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
             .andExpect(jsonPath("$.openapi").value(startsWith("3.")))
             .andExpect(jsonPath("$.info.title").value("Emporio API"))
-            .andExpect(jsonPath("$.info.version").value("1.0.0"))
+            .andExpect(jsonPath("$.info.version").value("3.0.0"))
             .andExpect(jsonPath("$.info.description", containsString("Emporio")))
             .andExpect(jsonPath("$.paths['/api/v1/products']").exists())
             .andExpect(jsonPath("$.paths['/api/v1/products/{id}']").exists())

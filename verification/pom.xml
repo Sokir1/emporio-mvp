@@ -9,7 +9,7 @@
   </parent>
   <groupId>cl.emporio</groupId>
   <artifactId>emporio-verification</artifactId>
-  <version>1.0.0</version>
+  <version>3.0.0</version>
   <name>Verificación independiente del código final</name>
   <description>Sistema de ventas, inventario y bodega del Emporio Frutos Secos y Quesos de Ovalle</description>
   <properties>

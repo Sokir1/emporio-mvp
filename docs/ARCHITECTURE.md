@@ -354,6 +354,12 @@ Por defecto el servidor escucha en `127.0.0.1:8080`; no publica TLS. Para produc
 | [0004](adr/0004-flyway-para-migraciones.md) | Flyway como dueño del esquema |
 | [0005](adr/0005-aplicacion-de-escritorio-webview2.md) | Escritorio Windows con WebView2 sobre la misma web |
 | [0006](adr/0006-modulo-de-verificacion-independiente.md) | Módulo de verificación separado de producción |
+| [0007](adr/0007-comandos-de-servicio-y-archunit.md) | Comandos de servicio y pruebas de arquitectura con ArchUnit |
+| [0008](adr/0008-paginacion-sql-y-restricciones-de-integridad.md) | Paginación en SQL y restricciones de integridad en la base |
+| [0009](adr/0009-api-rest-v1-y-problem-details.md) | API REST `/api/v1` con errores RFC 7807 |
+| [0010](adr/0010-observabilidad-prometheus-y-reconciliacion.md) | Observabilidad con Prometheus y conciliación de movimientos |
+
+Los incidentes de operación —restauración verificada, esperas por `SELECT ... FOR UPDATE`, conciliación de stock y rotación de credenciales— se resuelven siguiendo el [runbook de incidentes](RUNBOOK-INCIDENTES.md).
 
 ## 10. Deuda técnica y hoja de ruta
 
