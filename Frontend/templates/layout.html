@@ -1,49 +1,77 @@
 <!DOCTYPE html>
 <html lang="es" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security" th:fragment="page(content)">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#14261b">
+  <meta name="description" content="Emporio · ventas, inventario y bodega de Comercializadora Ángel, Ovalle.">
   <title th:text="${title != null ? title + ' · Emporio' : 'Emporio'}">Emporio</title>
   <link rel="icon" th:href="@{/assets/leaf.svg}" type="image/svg+xml">
   <link rel="stylesheet" th:href="@{/assets/app.css}">
   <script defer th:src="@{/assets/app.js}"></script>
 </head>
 <body>
-  <aside class="sidebar">
-    <a class="brand" th:href="@{/}"><img th:src="@{/assets/leaf.svg}" alt="" width="38" height="38"><span>emporio<span class="brand-sub">FRUTOS SECOS & QUESOS</span></span></a>
-    <div class="store-label"><span class="status-dot"></span> Comercializadora Ángel <small>Ovalle, Chile</small></div>
+  <a class="skip-link" href="#contenido">Saltar al contenido</a>
+
+  <aside class="sidebar" id="sidebar" aria-label="Navegación del emporio">
+    <button class="sidebar-close" type="button" data-menu-close aria-label="Cerrar menú de navegación">×</button>
+    <a class="brand" th:href="@{/}"><img th:src="@{/assets/leaf.svg}" alt="" width="38" height="38"><span>emporio<span class="brand-sub">FRUTOS SECOS &amp; QUESOS</span></span></a>
+    <div class="store-label"><span class="status-dot" aria-hidden="true"></span> Comercializadora Ángel <small>Ovalle, Chile</small></div>
     <nav aria-label="Navegación principal">
-      <a th:href="@{/ventas/nueva}" class="sell-now" th:classappend="${currentPath == '/ventas/nueva'} ? 'active'"><span class="nav-icon">＋</span> Vender</a>
-      <a th:href="@{/}" th:classappend="${currentPath == '/'} ? 'active'"><span class="nav-icon">◫</span> Inicio</a>
-      <a th:href="@{/productos}" th:classappend="${#strings.startsWith(currentPath,'/productos')} ? 'active'"><span class="nav-icon">▦</span> Productos</a>
-      <a th:href="@{/bodega}" th:classappend="${#strings.startsWith(currentPath,'/bodega')} ? 'active'"><span class="nav-icon">▤</span> Bodega</a>
-      <a th:href="@{/ventas}" th:classappend="${#strings.startsWith(currentPath,'/ventas') and currentPath != '/ventas/nueva'} ? 'active'"><span class="nav-icon">↗</span> Ventas realizadas</a>
+      <a th:href="@{/ventas/nueva}" class="sell-now" th:classappend="${currentPath == '/ventas/nueva'} ? 'active'" th:attr="aria-current=${currentPath == '/ventas/nueva'} ? 'page' : null"><span class="nav-icon" aria-hidden="true">＋</span> Vender</a>
+      <a th:href="@{/}" th:classappend="${currentPath == '/'} ? 'active'" th:attr="aria-current=${currentPath == '/'} ? 'page' : null"><span class="nav-icon" aria-hidden="true">◫</span> Inicio</a>
+      <a th:href="@{/productos}" th:classappend="${#strings.startsWith(currentPath,'/productos')} ? 'active'" th:attr="aria-current=${#strings.startsWith(currentPath,'/productos')} ? 'page' : null"><span class="nav-icon" aria-hidden="true">▦</span> Productos</a>
+      <a th:href="@{/bodega}" th:classappend="${#strings.startsWith(currentPath,'/bodega')} ? 'active'" th:attr="aria-current=${#strings.startsWith(currentPath,'/bodega')} ? 'page' : null"><span class="nav-icon" aria-hidden="true">▤</span> Bodega</a>
+      <a th:href="@{/ventas}" th:classappend="${#strings.startsWith(currentPath,'/ventas') and currentPath != '/ventas/nueva'} ? 'active'" th:attr="aria-current=${#strings.startsWith(currentPath,'/ventas') and currentPath != '/ventas/nueva'} ? 'page' : null"><span class="nav-icon" aria-hidden="true">↗</span> Ventas realizadas</a>
     </nav>
     <details class="nav-options">
     <summary>Más opciones</summary>
     <nav aria-label="Más opciones">
-      <a sec:authorize="hasRole('ADMIN')" th:href="@{/entradas/nueva}" th:classappend="${#strings.startsWith(currentPath,'/entradas')} ? 'active'">Recibir mercadería</a>
-      <a th:href="@{/alertas}" th:classappend="${currentPath == '/alertas'} ? 'active'">Productos por reponer o vencer</a>
-      <a th:href="@{/movimientos}" th:classappend="${currentPath == '/movimientos'} ? 'active'">Historial de la mercadería</a>
-      <a th:href="@{/mi-cuenta}" th:classappend="${currentPath == '/mi-cuenta'} ? 'active'">Mi cuenta</a>
+      <a sec:authorize="hasRole('ADMIN')" th:href="@{/entradas/nueva}" th:classappend="${#strings.startsWith(currentPath,'/entradas')} ? 'active'" th:attr="aria-current=${#strings.startsWith(currentPath,'/entradas')} ? 'page' : null">Recibir mercadería</a>
+      <a th:href="@{/alertas}" th:classappend="${currentPath == '/alertas'} ? 'active'" th:attr="aria-current=${currentPath == '/alertas'} ? 'page' : null">Productos por reponer o vencer</a>
+      <a th:href="@{/movimientos}" th:classappend="${currentPath == '/movimientos'} ? 'active'" th:attr="aria-current=${currentPath == '/movimientos'} ? 'page' : null">Historial de la mercadería</a>
+      <a th:href="@{/mi-cuenta}" th:classappend="${currentPath == '/mi-cuenta'} ? 'active'" th:attr="aria-current=${currentPath == '/mi-cuenta'} ? 'page' : null">Mi cuenta</a>
     </nav>
     </details>
     <details sec:authorize="hasRole('ADMIN')" class="nav-options">
     <summary>Opciones del encargado</summary>
     <nav aria-label="Administración">
-      <a th:href="@{/ubicaciones}" th:classappend="${#strings.startsWith(currentPath,'/ubicaciones')} ? 'active'">Lugares de almacenamiento</a>
-      <a th:href="@{/proveedores}" th:classappend="${#strings.startsWith(currentPath,'/proveedores')} ? 'active'">Proveedores</a>
-      <a th:href="@{/usuarios}" th:classappend="${currentPath == '/usuarios'} ? 'active'">Personal</a>
+      <a th:href="@{/ubicaciones}" th:classappend="${#strings.startsWith(currentPath,'/ubicaciones')} ? 'active'" th:attr="aria-current=${#strings.startsWith(currentPath,'/ubicaciones')} ? 'page' : null">Lugares de almacenamiento</a>
+      <a th:href="@{/proveedores}" th:classappend="${#strings.startsWith(currentPath,'/proveedores')} ? 'active'" th:attr="aria-current=${#strings.startsWith(currentPath,'/proveedores')} ? 'page' : null">Proveedores</a>
+      <a th:href="@{/usuarios}" th:classappend="${currentPath == '/usuarios'} ? 'active'" th:attr="aria-current=${currentPath == '/usuarios'} ? 'page' : null">Personal</a>
     </nav>
     </details>
-    <div class="sidebar-bottom"><div class="avatar" th:text="${#strings.isEmpty(userDisplay) ? '?' : #strings.substring(userDisplay,0,1)}">A</div><div><strong th:text="${userDisplay}">Administración</strong><small sec:authorize="hasRole('ADMIN')">Administrador</small><small sec:authorize="hasRole('VENTAS')">Ventas</small></div><form th:action="@{/logout}" method="post"><button class="logout" aria-label="Cerrar sesión" title="Cerrar sesión">↪</button></form></div>
+    <div class="sidebar-bottom"><div class="avatar" aria-hidden="true" th:text="${#strings.isEmpty(userDisplay) ? '?' : #strings.substring(userDisplay,0,1)}">A</div><div><strong th:text="${userDisplay}">Administración</strong><small sec:authorize="hasRole('ADMIN')">Administrador</small><small sec:authorize="hasRole('VENTAS')">Ventas</small></div><form th:action="@{/logout}" method="post" data-no-validate data-no-loading><button class="logout" type="submit" aria-label="Cerrar sesión" title="Cerrar sesión">↪</button></form></div>
   </aside>
+  <div class="sidebar-scrim" data-menu-close hidden></div>
+
   <div class="workspace">
-    <header class="topbar"><span><span class="muted">Mi negocio</span><span class="separator">/</span><strong th:text="${title ?: 'Emporio'}">Resumen</strong></span><span class="header-date" th:text="${format.date(today)}">Fecha</span></header>
+    <header class="topbar">
+      <span class="topbar-title">
+        <button class="menu-toggle" type="button" data-menu-toggle aria-expanded="false" aria-controls="sidebar" aria-label="Abrir menú de navegación"><span class="menu-toggle__icon" aria-hidden="true"></span><span class="sr-only">Abrir menú de navegación</span></button>
+        <span class="muted">Mi negocio</span><span class="separator" aria-hidden="true">/</span><strong th:text="${title ?: 'Emporio'}">Resumen</strong>
+      </span>
+      <time class="header-date" th:datetime="${today}" th:text="${format.date(today)}">Fecha</time>
+    </header>
     <div class="content-wrap">
-      <div class="notice success" role="status" th:if="${success}" th:text="${success}"></div>
+      <div class="notice success alert alert--success" role="status" aria-live="polite" th:if="${success}" th:text="${success}"></div>
       <div th:replace="${content}"></div>
       <footer class="footer"><span>Emporio · Comercializadora Ángel</span><span>Ventas, inventario y bodega</span></footer>
     </div>
   </div>
+
+  <div class="toast-region" id="toast-region" role="region" aria-label="Notificaciones" aria-live="polite" aria-atomic="false"></div>
+
+  <dialog class="confirm-dialog" id="confirm-dialog" aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-message">
+    <form method="dialog" class="dialog-card" data-no-validate data-no-loading>
+      <h2 id="confirm-dialog-title">Confirmar acción</h2>
+      <p id="confirm-dialog-message"></p>
+      <div class="dialog-actions">
+        <button class="btn secondary" value="cancel" data-confirm-cancel>Cancelar</button>
+        <button class="btn danger" value="confirm" data-confirm-accept>Confirmar</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>
