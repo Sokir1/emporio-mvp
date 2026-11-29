@@ -12,7 +12,7 @@ La aplicación se ejecuta contra MariaDB con las variables ya conocidas:
 $env:DB_URL="jdbc:mariadb://127.0.0.1:3307/emporio"
 $env:DB_USER="emporio_app"
 $env:DB_PASSWORD="..."
-$env:ADMIN_PASSWORD="..."   # mínimo 10 caracteres; solo se usa si no hay usuarios
+$env:ADMIN_PASSWORD="..."   # mínimo 12 caracteres; solo se usa si no hay usuarios
 .\mvnw.cmd -B -ntp -f Backend/pom.xml spring-boot:run
 ```
 
@@ -137,9 +137,10 @@ Reglas del access log:
   En producción (`logging.level.cl.emporio=INFO`) los accesos exitosos no se
   muestran; para depurar un caso puntual:
   `logging.level.emporio.acceso=DEBUG`.
-- Nunca se registran cuerpos, formularios, query strings ni contraseñas. El
-  logger de seguridad de la aplicación (login, bloqueo, 403) es responsabilidad
-  de la tarea de seguridad y usa su propio logger `AUDIT`.
+- Nunca se registran cuerpos, formularios, query strings ni contraseñas. La
+  auditoría de seguridad (login, bloqueo, 403) vive en
+  `cl.emporio.security.AuditoriaSeguridad` y usa su propio logger `AUDIT`; el
+  formato y los eventos están en [SEGURIDAD.md](SEGURIDAD.md).
 
 `requestId`:
 

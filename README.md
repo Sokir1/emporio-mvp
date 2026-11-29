@@ -80,12 +80,12 @@ Requisitos: JDK 21 o superior, una instancia de MariaDB 11.x y el Maven Wrapper 
 $env:DB_URL = 'jdbc:mariadb://127.0.0.1:3306/emporio'
 $env:DB_USER = 'emporio_app'
 $env:DB_PASSWORD = 'tu_clave_local'
-$env:ADMIN_PASSWORD = 'elige_una_clave_inicial_de_10_o_mas_caracteres'
+$env:ADMIN_PASSWORD = 'elige_una_clave_inicial_de_12_o_mas_caracteres'
 
 java -jar Backend/target/emporio-1.0.0.jar
 ```
 
-En Linux o macOS usa `./mvnw` y `export` en lugar de `$env:`. Abre <http://127.0.0.1:8080>; el usuario inicial es `admin` y la contraseña es la que definiste en `ADMIN_PASSWORD`. Esa clave se usa solo al crear la primera cuenta: si la base ya tiene usuarios, no reemplaza una contraseña existente. La contraseña debe tener entre 10 caracteres y 72 bytes.
+En Linux o macOS usa `./mvnw` y `export` en lugar de `$env:`. Abre <http://127.0.0.1:8080>; el usuario inicial es `admin` y la contraseña es la que definiste en `ADMIN_PASSWORD`. Esa clave se usa solo al crear la primera cuenta: si la base ya tiene usuarios, no reemplaza una contraseña existente. La contraseña debe tener entre 12 caracteres y 72 bytes.
 
 Flyway crea el esquema, Hibernate lo valida y la aplicación escucha en `127.0.0.1:8080` por defecto. Las credenciales se configuran por variables de entorno y no se guardan en Git.
 
@@ -141,6 +141,7 @@ La validación con las personas del negocio, su catálogo y sus reglas operativa
 - [Modelo de datos](docs/MODELO-DE-DATOS.md): diccionario de todas las tablas y columnas.
 - [Decisiones de arquitectura](docs/adr/): seis ADR en formato MADR.
 - [Compilación y pruebas](docs/BUILD.md): build, pruebas rápidas, MariaDB/Testcontainers y JaCoCo.
+- [Seguridad](docs/SEGURIDAD.md): modelo de amenazas, controles, CSRF, límite de intentos y rotación de credenciales.
 - [Despliegue con Docker](docs/DESPLIEGUE.md): variables, puertos, respaldos y producción.
 - [Aplicación de escritorio](docs/ESCRITORIO.md): compilación del paquete Windows y estructura del ZIP.
 - [Contribución](CONTRIBUTING.md): puesta en marcha, reglas de cambio y checklist de PR.
