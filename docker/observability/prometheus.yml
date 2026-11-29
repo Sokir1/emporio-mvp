@@ -1,0 +1,42 @@
+# Prometheus del stack local de Emporio.
+#
+# Se ejecuta solo con el perfil `observability` de docker-compose.yml:
+#
+#   docker compose --profile observability up -d
+#
+# La aplicación expone /actuator/prometheus con HTTP Basic y rol ADMIN (ver
+# ActuatorSecurityConfig y docs/OBSERVABILIDAD.md). Ni el usuario ni la
+# contraseña se guardan aquí: Docker Compose los monta a partir de
+# ADMIN_USERNAME/ADMIN_PASSWORD y Prometheus los lee con username_file y
+# password_file en cada scrape.
+#
+# El usuario debe ser un ADMIN existente en Emporio. Por defecto es `admin`,
+# el mismo valor de ADMIN_USERNAME en docker-compose.yml.
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+  evaluation_interval: 15s
+  external_labels:
+    monitor: emporio-local
+
+scrape_configs:
+  - job_name: emporio
+    metrics_path: /actuator/prometheus
+    scheme: http
+    basic_auth:
+      username_file: /etc/prometheus/actuator-user
+      password_file: /etc/prometheus/actuator-password
+    static_configs:
+      - targets: ["app:8080"]
+        labels:
+          service: emporio
+          entorno: local
+
+  # Prometheus se monitorea a sí mismo: permite ver si el scrape falla o si el
+  # propio proceso se queda sin memoria.
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+        labels:
+          service: prometheus
+          entorno: local

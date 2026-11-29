@@ -156,6 +156,7 @@ La validación con las personas del negocio, su catálogo y sus reglas operativa
 - [Modelo de datos](docs/MODELO-DE-DATOS.md): diccionario de todas las tablas y columnas.
 - [Decisiones de arquitectura](docs/adr/): seis ADR en formato MADR.
 - [Compilación y pruebas](docs/BUILD.md): build, pruebas rápidas, MariaDB/Testcontainers y JaCoCo.
+- [Observabilidad](docs/OBSERVABILIDAD.md): Prometheus, Grafana, métricas JVM/HTTP/negocio y logs correlacionados.
 - [Seguridad](docs/SEGURIDAD.md): modelo de amenazas, controles, CSRF, límite de intentos y rotación de credenciales.
 - [Despliegue con Docker](docs/DESPLIEGUE.md): variables, puertos, respaldos y producción.
 - [Aplicación de escritorio](docs/ESCRITORIO.md): compilación del paquete Windows y estructura del ZIP.

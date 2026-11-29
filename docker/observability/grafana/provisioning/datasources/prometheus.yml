@@ -1,0 +1,17 @@
+# Datasource provisionada: el UID `prometheus` es el que referencia el
+# dashboard emporio-inventario.json. No se puede editar desde la UI.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      # Debe coincidir con global.scrape_interval de prometheus.yml: Grafana lo
+      # usa para elegir el paso de las consultas por rango.
+      timeInterval: 15s
+      httpMethod: POST

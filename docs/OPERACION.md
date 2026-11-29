@@ -1,8 +1,9 @@
 # Operación y observabilidad de Emporio
 
 Guía para levantar, monitorear y diagnosticar el backend Spring Boot del Emporio.
-Todo lo descrito aquí existe en el código de `Backend/`; las métricas que todavía
-dependen de la tarea de dominio están marcadas explícitamente como **pendientes**.
+Todo lo descrito aquí existe en el código de `Backend/`. La stack
+Prometheus/Grafana, el dashboard y el detalle de las métricas están en
+[OBSERVABILIDAD.md](OBSERVABILIDAD.md).
 
 ## 1. Arranque y configuración
 
@@ -89,25 +90,11 @@ El gauge se calcula en cada scrape leyendo `LotRepository` y aplica la misma reg
 `InventoryService.available(...)` que usa FEFO; si la base no responde devuelve
 `NaN` para no romper el scrape completo.
 
-> **Estado actual**: los tres contadores están registrados en cero, pero todavía
-> no se incrementan. La tarea dueña de `InventoryService` debe conectarlos; este
-> repositorio evita modificar ese servicio. Los puntos exactos son:
->
-> ```java
-> // InventoryService.sell(...) — antes de "return sale;" (línea 161)
-> metricas.ventaCreada();
->
-> // InventoryService.cancelSale(...) — después de "sale.cancellationReason=reason;" (línea 176)
-> metricas.anulada();
->
-> // InventoryService.receive(...) — después de "audit(l, \"ENTRADA\", ...)" (línea 88)
-> metricas.loteRecibido();
-> ```
->
-> Además hay que inyectar `MetricasInventario` en el constructor de
-> `InventoryService` (parámetro nuevo, líneas 30-37). Mientras no se haga, las
-> series existen en 0 y el gauge ya es real. No inventes los incrementos en otro
-> lugar: se contarían ventas que no se guardaron o se duplicarían reintentos.
+> **Estado actual**: los tres contadores están conectados en
+> `InventoryService.sell(...)`, `cancelSale(...)` y `receive(...)`, y el gauge se
+> calcula en cada scrape. Las series existen desde el arranque aunque todavía no
+> haya eventos. El detalle de cada métrica y del dashboard está en
+> [OBSERVABILIDAD.md](OBSERVABILIDAD.md).
 
 Además de estas, actuator publica automáticamente:
 `http_server_requests_seconds_*` (método, ruta, status), `jvm_*`,
@@ -190,7 +177,13 @@ curl -s -u "$ADMIN_USER:$ADMIN_PASSWORD" http://127.0.0.1:8080/actuator/promethe
   | grep -E '^(emporio_|http_server_requests_seconds_count)'
 ```
 
-## 6. Dashboards sugeridos (3 paneles)
+## 6. Paneles cubiertos por el dashboard
+
+El dashboard real está provisionado en
+`docker/observability/grafana/dashboards/emporio-inventario.json` y se levanta
+con el perfil `observability`; la guía completa está en
+[OBSERVABILIDAD.md](OBSERVABILIDAD.md). Estos son los PromQL que usa, útiles
+para consultar Prometheus a mano.
 
 Con `application="emporio"` como filtro común:
 
@@ -305,7 +298,7 @@ antes de usarlo en el probe.
 | `/actuator/health` responde 404 | Falta `spring-boot-starter-actuator` o la exposición | `management.endpoints.web.exposure.include` y el classpath |
 | `/actuator/prometheus` responde 401 | Sin credenciales, credenciales inválidas o usuario sin ADMIN | `curl -u ...`, rol del usuario, `WWW-Authenticate` |
 | `/actuator/prometheus` responde 404 | Falta `micrometer-registry-prometheus` | dependencia del pom y `/actuator/metrics` |
-| `emporio_ventas_creadas_total` siempre 0 | Contadores aún no conectados a `InventoryService` | sección 3 de este documento |
+| `emporio_ventas_creadas_total` siempre 0 | No hubo ventas desde el arranque | sección 3 y [OBSERVABILIDAD.md](OBSERVABILIDAD.md) |
 | No aparecen líneas 2xx en el log | Nivel INFO en producción | `logging.level.emporio.acceso=DEBUG` |
 | Cada petición tiene un `requestId` distinto pese a enviar cabecera | Cabecera inválida (formato) o proxy que la reescribe | regex `[A-Za-z0-9_-]{8,64}` y configuración del proxy |
 | p95 sin datos en Prometheus | Histograma no aplicado o aún sin tráfico | `http_server_requests_seconds_bucket` y `_count` |
@@ -316,6 +309,5 @@ antes de usarlo en el probe.
   no propaga contexto a otros procesos.
 - No hay alertas configuradas en el repositorio; los umbrales de la sección 6
   son una recomendación para el sistema de monitoreo.
-- Los contadores de ventas quedan en 0 hasta que la tarea de dominio agregue las
-  tres llamadas indicadas. El gauge de stock ya funciona porque es de solo
-  lectura.
+- Los contadores de ventas se incrementan cuando la transacción confirma; si una
+  venta falla y se reintenta, solo cuenta el intento guardado.

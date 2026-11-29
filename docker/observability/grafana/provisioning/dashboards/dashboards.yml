@@ -1,0 +1,17 @@
+# Carga automática de los dashboards JSON versionados en el repositorio.
+# Grafana relee la carpeta cada 30 s, así que un `docker compose restart
+# grafana` no es necesario después de editar un dashboard.
+apiVersion: 1
+
+providers:
+  - name: emporio
+    orgId: 1
+    folder: Emporio
+    folderUid: emporio
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

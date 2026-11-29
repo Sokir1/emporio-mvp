@@ -1,6 +1,8 @@
 # Emporio · stack local del sistema de ventas e inventario.
 #
 #   docker compose up -d --build    # construye y levanta aplicación + MariaDB
+#   docker compose --profile observability up -d --build
+#                                   # además levanta Prometheus y Grafana
 #   docker compose ps               # estado de los servicios
 #   docker compose down             # detiene sin borrar los datos
 #   docker compose down -v          # detiene y borra también la base
@@ -62,5 +64,79 @@ services:
       start_period: 60s
     restart: unless-stopped
 
+  # --- Observabilidad opcional ------------------------------------------------
+  # Solo se crean con `--profile observability`; `docker compose up` sigue
+  # levantando únicamente aplicación + MariaDB. Prometheus scrapea
+  # /actuator/prometheus con HTTP Basic usando ADMIN_USERNAME/ADMIN_PASSWORD; ambas
+  # credenciales se montan como archivos para no escribirlas en el
+  # prometheus.yml versionado.
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: ["observability"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-lifecycle
+    volumes:
+      - ./docker/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    configs:
+      - source: actuator_user
+        target: /etc/prometheus/actuator-user
+      - source: actuator_password
+        target: /etc/prometheus/actuator-password
+    ports:
+      # Por defecto solo loopback: el stack no publica métricas ni Grafana sin
+      # TLS. Usa OBSERVABILITY_BIND=0.0.0.0 detrás de un proxy inverso.
+      - "${OBSERVABILITY_BIND:-127.0.0.1}:${PROMETHEUS_PORT:-9090}:9090"
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    profiles: ["observability"]
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-emporio_grafana_dev}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/emporio-inventario.json
+    volumes:
+      - ./docker/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "${OBSERVABILITY_BIND:-127.0.0.1}:${GRAFANA_PORT:-3000}:3000"
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/api/health | grep -q '\"database\": \"ok\"'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+# Las credenciales se inyectan en tiempo de `docker compose up` desde
+# ADMIN_USERNAME/ADMIN_PASSWORD (o los valores de desarrollo por defecto, los
+# mismos que recibe la aplicación). No quedan escritas en el YAML versionado.
+configs:
+  actuator_user:
+    content: "${ADMIN_USERNAME:-admin}"
+  actuator_password:
+    content: "${ADMIN_PASSWORD:-emporio_admin_dev}"
+
 volumes:
   db-data:
+  prometheus-data:
+  grafana-data:

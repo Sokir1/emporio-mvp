@@ -1,5 +1,7 @@
 package cl.emporio.security;
 
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -19,14 +21,31 @@ import java.time.Instant;
  * entre comillas) para que cualquier colector de logs lo pueda parsear sin dependencias.
  * Nunca se registra una contraseña, un hash ni un token: solo el nombre de usuario, la
  * IP de origen, el resultado y un detalle acotado.</p>
+ *
+ * <p>Además del log, {@link #bloqueo(String, String, String, long)} incrementa el
+ * contador {@value #BLOQUEOS_LOGIN} para que Prometheus y Grafana puedan graficar los
+ * bloqueos temporales sin parsear texto. Se cuenta solo el bloqueo nuevo: los
+ * reintentos mientras la cuenta sigue bloqueada los registra
+ * {@link #loginBloqueado(String, String, String, long)} y no vuelven a incrementar.</p>
  */
 @Component
 public class AuditoriaSeguridad {
+
+    /** Nombre Micrometer; en Prometheus queda como {@code emporio_seguridad_bloqueos_login_total}. */
+    public static final String BLOQUEOS_LOGIN = "emporio.seguridad.bloqueos_login";
 
     /** Logger dedicado para que la configuración de logging pueda enrutar AUDIT aparte. */
     private static final Logger AUDIT = LoggerFactory.getLogger("AUDIT");
 
     private static final int MAX_DETALLE = 160;
+
+    private final Counter bloqueosLogin;
+
+    public AuditoriaSeguridad(MeterRegistry registry) {
+        this.bloqueosLogin = Counter.builder(BLOQUEOS_LOGIN)
+            .description("Bloqueos temporales de inicio de sesión por intentos fallidos")
+            .register(registry);
+    }
 
     public void loginExitoso(String usuario, String ip, String requestId) {
         registrar("LOGIN_OK", usuario, "-", ip, "EXITO", requestId, "inicio de sesión correcto");
@@ -42,6 +61,7 @@ public class AuditoriaSeguridad {
     }
 
     public void bloqueo(String usuario, String ip, String requestId, long minutosRestantes) {
+        bloqueosLogin.increment();
         registrar("BLOQUEO", usuario, "-", ip, "BLOQUEADO", requestId,
             "límite de intentos fallidos alcanzado; minutos restantes=" + minutosRestantes);
     }
