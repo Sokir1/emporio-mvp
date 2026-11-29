@@ -521,7 +521,7 @@ Validation with the business's own staff, catalog and operating rules is still r
 ```bash
 ./mvnw -B -f Backend/pom.xml clean verify       # compile, package, SpotBugs must be 0
 ./mvnw -B -f verification/pom.xml clean verify  # 232 tests, coverage gate, ArchUnit
-./mvnw -B -f verification/pom.xml verify -Dgroups=mariadb-it -DexcludedGroups=   # 5 tests, Docker
+./mvnw -B -f verification/pom.xml test -Dgroups=mariadb-it -DexcludedGroups=   # 5 tests, Docker
 ```
 
 The fast suite needs only JDK 21. The tagged MariaDB suite starts `mariadb:11.4` and manages its own container; it never touches a real database.

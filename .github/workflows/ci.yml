@@ -136,8 +136,12 @@ jobs:
       # MariaDbSmokeIT arranca su propio contenedor con Testcontainers; el
       # surefire del módulo incluye las clases *IT y -DexcludedGroups= limpia
       # la exclusión por etiqueta del build rápido.
+      # Se usa `test` y no `verify`: esta corrida ejecuta solo las 5 pruebas
+      # etiquetadas, así que no puede cumplir el umbral JaCoCo (87 %/83 %) que
+      # pertenece a la suite rápida completa. La cobertura la miden los jobs
+      # "Build y verificación" y "Cobertura".
       - name: Ejecutar pruebas de integración contra MariaDB
-        run: ./mvnw -B -ntp -f verification/pom.xml verify -Dgroups=mariadb-it -DexcludedGroups=
+        run: ./mvnw -B -ntp -f verification/pom.xml test -Dgroups=mariadb-it -DexcludedGroups=
 
   docker:
     name: Validar imagen Docker

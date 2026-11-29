@@ -185,7 +185,7 @@ Flyway creates the schema, Hibernate validates it, and the application listens o
 ### MariaDB 11.4 (Testcontainers)
 
 ```bash
-./mvnw -B -f verification/pom.xml verify -Dgroups=mariadb-it -DexcludedGroups=
+./mvnw -B -f verification/pom.xml test -Dgroups=mariadb-it -DexcludedGroups=
 ```
 
 The tagged suite starts `mariadb:11.4` with Testcontainers, applies the real Flyway migrations (`V1`, `V2`, `V3`) and validates the mapping with Hibernate. It currently runs **5 tests**: `MariaDbSmokeIT` (one sale end to end) and `MariaDbFullFlowIT` (Flyway `V1`–`V3`, the twelve V2/V3 indexes, multi-lot FEFO with rollback, eight concurrent sales in inverted order, cancellation and the movements invariant). It needs Docker and downloads the image once; the fast suite stays container-free.

@@ -133,6 +133,11 @@ umbral de cobertura y análisis estático que rompen el build.
 - La suite de accesibilidad y el mapeo de formularios se adaptaron a los
   comandos de servicio, de modo que el refactor de la capa de servicio no dejó
   regresiones de comportamiento en la web.
+- El job **Integración con MariaDB** ejecutaba `verify` con solo las pruebas
+  etiquetadas, así que el nuevo umbral JaCoCo (pensado para la suite rápida
+  completa) lo hacía fallar con 23 % de cobertura. Pasa a la fase `test`: la
+  cobertura la miden los jobs de build y cobertura, y la integración valida lo
+  que le corresponde, las 5 pruebas sobre MariaDB 11.4 real.
 
 ### Seguridad
 

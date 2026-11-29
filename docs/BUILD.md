@@ -67,7 +67,7 @@ una base externa, credenciales ni variables de entorno.
 ### Comando
 
 ```powershell
-.\mvnw.cmd -B -ntp -f verification/pom.xml verify "-Dgroups=mariadb-it" "-DexcludedGroups="
+.\mvnw.cmd -B -ntp -f verification/pom.xml test "-Dgroups=mariadb-it" "-DexcludedGroups="
 ```
 
 - `-Dgroups=mariadb-it` selecciona **solo** los tests con `@Tag("mariadb-it")`.
@@ -76,6 +76,9 @@ una base externa, credenciales ni variables de entorno.
 - El `maven-surefire-plugin` incluye explícitamente las clases `*IT` (por defecto Surefire solo
   descubre `*Test`, `Test*`, `*Tests` y `*TestCase`). La etiqueta sigue manteniéndolas fuera
   del build rápido.
+- Se usa la fase `test`, no `verify`: esta corrida ejecuta solo las pruebas etiquetadas y no
+  puede cumplir el umbral JaCoCo (87 %/83 %), que pertenece a la suite rápida completa. La
+  cobertura se mide con `clean verify` sin `-Dgroups`.
 
 Salida esperada (recortada):
 
