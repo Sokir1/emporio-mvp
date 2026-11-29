@@ -148,6 +148,16 @@
                Ambas son properties: `-Dgroups=mariadb-it -DexcludedGroups=` los habilita. -->
           <excludedGroups>${excludedGroups}</excludedGroups>
           <groups>${groups}</groups>
+          <!-- Surefire solo descubre por defecto *Test, Test*, *Tests y *TestCase; sin este
+               include las clases *IT (por ejemplo MariaDbSmokeIT) nunca se ejecutarían. La
+               etiqueta mariadb-it sigue excluyéndolas del build rápido. -->
+          <includes>
+            <include>**/*Test.java</include>
+            <include>**/Test*.java</include>
+            <include>**/*Tests.java</include>
+            <include>**/*TestCase.java</include>
+            <include>**/*IT.java</include>
+          </includes>
           <systemPropertyVariables>
             <spring.profiles.active>${test.profile}</spring.profiles.active>
           </systemPropertyVariables>
