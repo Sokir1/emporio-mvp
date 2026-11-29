@@ -6,6 +6,7 @@
 ![MariaDB](https://img.shields.io/badge/MariaDB-11.4-003545?logo=mariadb&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 [![CI](https://github.com/Sokir1/emporio-mvp/actions/workflows/ci.yml/badge.svg)](https://github.com/Sokir1/emporio-mvp/actions/workflows/ci.yml)
+![Licencia MIT](https://img.shields.io/badge/licencia-MIT-3c873a)
 
 Sistema de ventas e inventario para el **Emporio Frutos Secos y Quesos / Comercializadora Ángel** (Ovalle, Chile). Registra ventas, descuenta existencias por lote con FEFO, controla vencimientos, retenciones y traslados, y deja trazabilidad de cada cambio de stock. La interfaz web está hecha con Thymeleaf; una aplicación Windows con WebView2 muestra esa misma web y administra el arranque local.
 
@@ -162,6 +163,10 @@ La validación con las personas del negocio, su catálogo y sus reglas operativa
 
 ## Licencia y procedencia
 
-Las bibliotecas WebView2 conservan sus [licencias](Escritorio/dependencias/webview2/LICENSE.txt) y avisos originales. No se asigna una licencia nueva al código del proyecto sin una decisión del titular.
+Código distribuido bajo licencia **MIT** ([LICENSE](LICENSE)). Las bibliotecas de
+WebView2 conservan sus [licencias](Escritorio/dependencias/webview2/LICENSE.txt) y
+avisos originales, y el logo/marca del negocio no se cede con la licencia del
+código. La entrega original publicada sin modificaciones queda en el tag
+[v1.0.0](https://github.com/Sokir1/emporio-mvp/releases/tag/v1.0.0).
 
 Repositorio de portafolio: [Sokir1](https://github.com/Sokir1).
