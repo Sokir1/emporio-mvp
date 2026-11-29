@@ -145,9 +145,12 @@ class SecurityTest extends WebTestSupport {
         mvc.perform(get("/productos"))
             .andExpect(status().isOk())
             .andExpect(header().string("X-Content-Type-Options", "nosniff"))
-            .andExpect(header().string("X-Frame-Options", "DENY"))
+            // La tarea de seguridad cambió DENY por SAMEORIGIN a propósito (ver
+            // docs/SEGURIDAD.md): la app se abre en el escritorio WebView2 y no se
+            // embebe en sitios externos, pero sí puede mostrarse en su propio frame.
+            .andExpect(header().string("X-Frame-Options", "SAMEORIGIN"))
             .andExpect(header().string("Content-Security-Policy",
-                allOf(containsString("default-src 'self'"), containsString("frame-ancestors 'none'"))))
+                allOf(containsString("default-src 'self'"), containsString("frame-ancestors 'self'"))))
             .andExpect(header().string("Cache-Control", containsString("no-store")))
             .andExpect(header().string("Pragma", "no-cache"));
     }

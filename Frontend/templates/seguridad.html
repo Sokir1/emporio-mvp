@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title th:text="${titulo} + ' · Emporio'">Seguridad · Emporio</title>
+  <link rel="icon" th:href="@{/assets/leaf.svg}">
+  <link rel="stylesheet" th:href="@{/assets/app.css}">
+</head>
+<body class="login-page">
+  <section class="login-story">
+    <a class="brand" th:href="@{/}"><img th:src="@{/assets/leaf.svg}" alt="" width="48" height="48"><span>emporio<span class="brand-sub">FRUTOS SECOS & QUESOS</span></span></a>
+    <div><span class="eyebrow light">COMERCIALIZADORA ÁNGEL · OVALLE</span><h1>Tu emporio,<br>en orden.</h1><p>La seguridad también cuida<br>tu trabajo de cada día.</p></div>
+    <small>Una herramienta sencilla para quienes dan vida al negocio.</small>
+  </section>
+  <main class="login-panel">
+    <div class="login-box">
+      <span class="eyebrow">SEGURIDAD</span>
+      <h2 th:text="${titulo}">Acceso denegado</h2>
+      <div class="notice danger" role="alert" th:text="${mensaje}">No tienes permiso para abrir esta sección.</div>
+      <p class="muted" th:if="${detalle}" th:text="${detalle}">Detalle</p>
+      <div class="actions">
+        <a class="btn primary" th:href="@{/}">Ir al resumen</a>
+        <a class="btn secondary" th:href="@{/login}">Volver al ingreso</a>
+      </div>
+      <p class="login-help" th:if="${requestId}">Referencia para soporte: <code th:text="${requestId}">-</code></p>
+    </div>
+  </main>
+</body>
+</html>

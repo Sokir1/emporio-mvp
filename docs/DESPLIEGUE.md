@@ -86,7 +86,7 @@ producción exige las tres claves secretas y falla si no están definidas.
 | --- | --- | --- | --- |
 | `APP_PORT` | No | `8080` | Puerto publicado en el anfitrión hacia la web. |
 | `ADMIN_USERNAME` | No | `admin` | Usuario administrador inicial. |
-| `ADMIN_PASSWORD` | Sí | `emporio_admin_dev` (solo desarrollo) | Clave del primer administrador. Entre 10 y 72 bytes. |
+| `ADMIN_PASSWORD` | Sí | `emporio_admin_dev` (solo desarrollo) | Clave del primer administrador. Entre 12 y 72 bytes. |
 | `MARIADB_USER` | No | `emporio_app` | Usuario de la aplicación en MariaDB. |
 | `MARIADB_PASSWORD` | Sí | `emporio_app_dev` (solo desarrollo) | Clave de ese usuario. La aplicación la recibe como `DB_PASSWORD`. |
 | `MARIADB_ROOT_PASSWORD` | Sí | `emporio_root_dev` (solo desarrollo) | Clave de root de MariaDB. Solo para administración, respaldos y restauración. |

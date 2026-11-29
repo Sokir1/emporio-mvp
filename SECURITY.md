@@ -60,8 +60,9 @@ instalación en producción ni que accedan a sistemas de terceros sin permiso.
   usuario `VENTAS` no debería poder administrar usuarios, productos, entradas ni
   anular ventas.
 - **Atacante en la red local o en Internet** si la instancia se publica. La
-  aplicación no tiene TLS propio, rate limiting ni autenticación multifactor;
-  depende del proxy inverso y del cortafuegos del anfitrión.
+  aplicación no tiene TLS propio ni autenticación multifactor; el límite de
+  intentos de login no reemplaza un rate limit del borde, así que depende del
+  proxy inverso y del cortafuegos del anfitrión.
 - **Equipo comprometido o compartido**: malware, sesiones abiertas o respaldos
   copiados fuera del local.
 - **Dependencias y cadena de suministro**: bibliotecas Maven, imágenes Docker y
@@ -71,23 +72,34 @@ instalación en producción ni que accedan a sistemas de terceros sin permiso.
 
 ### Controles existentes
 
-- Autenticación por formulario con BCrypt y sesión de servidor; cookie
-  `HttpOnly` y `SameSite=Lax`; timeout de 30 minutos.
-- CSRF activo para formularios, CSP restrictiva y `frame-ancestors 'none'`.
-- Autorización por roles en las rutas administrativas; los usuarios
+- Autenticación por formulario con BCrypt (mínimo 12 caracteres para el
+  administrador inicial) y sesión de servidor; cookie `HttpOnly` y
+  `SameSite=Lax`; timeout de 30 minutos.
+- Sesiones endurecidas: `changeSessionId()` al autenticar, máximo 1 sesión por
+  usuario, logout que invalida la sesión y borra `JSESSIONID` y `XSRF-TOKEN`.
+- CSRF activo para formularios, CSP restrictiva, `frame-ancestors 'self'` y
+  `X-Frame-Options: SAMEORIGIN`; `Referrer-Policy`, `Permissions-Policy` y HSTS
+  (solo en producción) configurados en `SecurityConfig`.
+- Autorización por roles explícita en las rutas administrativas; los usuarios
   deshabilitados no pueden iniciar sesión.
+- Límite de intentos de login (5 fallos en 15 minutos, bloqueo temporal
+  configurable) y auditoría de seguridad en el logger `AUDIT`.
 - Flyway con `ddl-auto=validate`: el esquema se versiona y no se altera solo.
-- Errores sin mensajes internos ni stacktrace; actuator solo expone `health`
-  público y el resto exige `ADMIN`.
+- Errores sin mensajes internos ni stacktrace, con `requestId` para soporte;
+  actuator solo expone `health` público y el resto exige `ADMIN`.
 - Imagen Docker multi-stage que ejecuta como usuario sin privilegios.
 - `.env` ignorado por Git y CI con CodeQL y Dependabot.
+
+El detalle de amenazas, controles y pendientes está en
+[docs/SEGURIDAD.md](docs/SEGURIDAD.md).
 
 ### Riesgos asumidos
 
 - La compilación local y el compose de desarrollo usan credenciales conocidas
   para que el primer arranque sea reproducible. **No son aptas para
   producción.**
-- No hay MFA, límite de intentos de login ni bloqueo automático de cuentas.
+- No hay MFA ni recuperación de contraseña por correo. El límite de intentos es
+  en memoria: se pierde al reiniciar y no se comparte entre instancias.
 - La aplicación no termina TLS; debe publicarse detrás de un proxy con HTTPS.
 - La aplicación de escritorio ejecuta el backend en `127.0.0.1`, pero la
   seguridad física del equipo queda fuera del control del sistema.

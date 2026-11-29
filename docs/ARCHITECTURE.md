@@ -286,13 +286,13 @@ El historial es de solo lectura: no hay endpoints para editar o borrar movimient
 
 ## 8. Seguridad y autorización
 
-La autenticación es por formulario con contraseña BCrypt (10 a 72 bytes), sesión de 30 minutos, cookie `HttpOnly` y `SameSite=Lax`. CSRF está activo por defecto en Spring Security y lo usan todos los formularios; la venta agrega además un token de un solo uso en la sesión para evitar el doble envío. La CSP permite scripts, estilos e imágenes del propio origen y prohíbe el embebido en frames.
+La autenticación es por formulario con contraseña BCrypt (10 a 72 bytes; 12 como mínimo para el administrador inicial), sesión de 30 minutos, cookie `HttpOnly` y `SameSite=Lax`. CSRF está activo por defecto en Spring Security y lo usan todos los formularios; la venta agrega además un token de un solo uso en la sesión para evitar el doble envío. La CSP permite scripts, estilos e imágenes del propio origen y prohíbe el embebido en frames.
 
 - **Público:** `/login`, `/assets/**`, `/error`.
 - **Autenticado:** `/`, `/productos`, `/bodega`, `/alertas`, `/movimientos`, `/ventas`, `/mi-cuenta/clave`.
 - **Solo `ADMIN`:** alta, edición y archivado de productos, `/entradas/**`, `/bodega/trasladar`, `/bodega/ajustar`, `/bodega/calidad`, `/ubicaciones/**`, `/proveedores/**`, `/usuarios/**` y `/ventas/*/anular`.
 
-Por defecto el servidor escucha en `127.0.0.1:8080`; no publica TLS. Para producción se espera un proxy inverso que termine HTTPS (ver [despliegue](DESPLIEGUE.md)). No hay bloqueo por intentos fallidos, MFA ni recuperación de contraseña por correo: la administración crea usuarios y cada persona cambia su clave desde “Mi cuenta”.
+Por defecto el servidor escucha en `127.0.0.1:8080`; no publica TLS. Para producción se espera un proxy inverso que termine HTTPS (ver [despliegue](DESPLIEGUE.md)). Hay bloqueo temporal por intentos fallidos (5 en 15 minutos, configurable) y auditoría de seguridad en el logger `AUDIT`; no hay MFA ni recuperación de contraseña por correo: la administración crea usuarios y cada persona cambia su clave desde “Mi cuenta”. El detalle está en [SEGURIDAD.md](SEGURIDAD.md).
 
 ## 9. Decisiones
 

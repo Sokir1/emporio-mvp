@@ -41,7 +41,7 @@ La aplicación queda en <http://127.0.0.1:8080>. Copia `.env.example` a `.env` s
    $env:DB_URL = 'jdbc:mariadb://127.0.0.1:3306/emporio'
    $env:DB_USER = 'emporio_app'
    $env:DB_PASSWORD = 'tu_clave_local'
-   $env:ADMIN_PASSWORD = 'una_clave_de_10_o_mas_caracteres'
+   $env:ADMIN_PASSWORD = 'una_clave_de_12_o_mas_caracteres'
    java -jar Backend/target/emporio-1.0.0.jar
    ```
 
