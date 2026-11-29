@@ -1,6 +1,5 @@
 package cl.emporio.web;
 
-import cl.emporio.controller.Forms;
 import cl.emporio.model.AppUser;
 import cl.emporio.model.Location;
 import cl.emporio.model.Lot;
@@ -15,6 +14,7 @@ import cl.emporio.repository.UserRepository;
 import cl.emporio.security.LoginAttemptService;
 import cl.emporio.service.BusinessClock;
 import cl.emporio.service.InventoryService;
+import cl.emporio.service.command.LocationCommand;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -403,10 +403,8 @@ class SecurityHardeningTest {
     }
 
     private Location ubicacion(String nombre) {
-        Forms.LocationForm form = new Forms.LocationForm();
-        form.name = nombre;
-        form.description = "Lugar de prueba de endurecimiento";
-        return inventory.saveLocation(null, form);
+        return inventory.saveLocation(new LocationCommand(null, nombre,
+            "Lugar de prueba de endurecimiento"));
     }
 
     private static Map<String, String> productoForm(String sku, String nombre, String descripcion) {

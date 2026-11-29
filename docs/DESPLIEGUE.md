@@ -66,10 +66,11 @@ Para detener sin borrar datos:
   `pom.xml` declara `../Frontend` como recurso y esa ruta relativa debe existir
   dentro de la imagen. Por eso `docker-compose.yml` usa
   `context: .` y `dockerfile: Backend/Dockerfile`.
-- El `pom.xml` fija el target de compilación en Java 17, pero el build se hace
-  con el JDK 21 y la aplicación se ejecuta sobre el JRE 21 de la imagen final.
-- La aplicación no incluye Spring Boot Actuator, así que el `HEALTHCHECK`
-  consulta `/login`, que es público y responde 200.
+- El `pom.xml` fija Java 21 tanto para compilar como para ejecutar.
+- La aplicación incluye Spring Boot Actuator: el `HEALTHCHECK` consulta
+  `/actuator/health`, que es público y responde 200 con `{"status":"UP"}`.
+  La imagen fija `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=70.0` para que la JVM
+  respete el límite de memoria del contenedor.
 - MariaDB no publica puertos al anfitrión: solo la aplicación, dentro de la red
   interna de Compose, puede conectarse al puerto 3306.
 - Los datos persisten en el volumen `emporio_db-data`. `down` lo conserva;
@@ -90,7 +91,7 @@ producción exige las tres claves secretas y falla si no están definidas.
 | `MARIADB_USER` | No | `emporio_app` | Usuario de la aplicación en MariaDB. |
 | `MARIADB_PASSWORD` | Sí | `emporio_app_dev` (solo desarrollo) | Clave de ese usuario. La aplicación la recibe como `DB_PASSWORD`. |
 | `MARIADB_ROOT_PASSWORD` | Sí | `emporio_root_dev` (solo desarrollo) | Clave de root de MariaDB. Solo para administración, respaldos y restauración. |
-| `JAVA_OPTS` | No | `-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=25.0 -XX:+ExitOnOutOfMemoryError` | Opciones de la JVM. |
+| `JAVA_OPTS` | No | `-XX:InitialRAMPercentage=25.0 -XX:+ExitOnOutOfMemoryError` | Opciones extra de la JVM. El heap máximo (70 %) lo fija `JAVA_TOOL_OPTIONS` en la imagen. |
 
 La aplicación también lee `DB_URL`, `DB_USER` y `DB_PASSWORD`, pero Compose los
 fija de forma coherente con MariaDB: `DB_URL=jdbc:mariadb://db:3306/emporio`,
@@ -169,7 +170,7 @@ docker compose down -v   # destructivo: borra la base
 docker compose logs app | Select-String 'Flyway|Migrating|Successfully applied'
 ```
 
-Debes ver las migraciones `V1__inventario.sql` y `V2__constraints_y_indices.sql` y un mensaje de esquema al día. Si
+Debes ver las migraciones `V1__inventario.sql`, `V2__indices_y_paginacion.sql` y `V3__constraints_y_indices.sql` y un mensaje de esquema al día. Si
 la aplicación no arranca, `docker compose logs app` muestra el error real.
 
 Flyway emite un `WARN` del tipo *Flyway upgrade recommended: MariaDB 11.4 is
@@ -293,7 +294,8 @@ que el historial no se rompe. No borres usuarios si aún puedes entrar por
 
 ### Límites de recursos y logs
 
-Ajusta según el hardware. En Compose (sin Swarm) usa `mem_limit` y `cpus`:
+El stack de desarrollo ya limita `app` a `mem_limit: 512m`. Puedes ajustar el
+resto según el hardware; en Compose (sin Swarm) usa `mem_limit` y `cpus`:
 
 ```yaml
 services:
@@ -311,8 +313,8 @@ services:
       options: { max-size: "10m", max-file: "3" }
 ```
 
-Con `JAVA_OPTS` al 75 % de la memoria del contenedor, 512 MB dejan unos 384 MB
-para el heap. No bajes de 256 MB para la aplicación. Programa respaldos
+Con `JAVA_TOOL_OPTIONS` al 70 % de la memoria del contenedor, 512 MB dejan unos
+358 MB para el heap. No bajes de 256 MB para la aplicación. Programa respaldos
 automáticos y prueba la restauración antes de depender de ellos.
 
 ## Problemas frecuentes

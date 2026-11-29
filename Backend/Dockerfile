@@ -30,13 +30,18 @@ COPY --from=build --chown=emporio:emporio /src/Backend/target/emporio-*.jar /app
 # 127.0.0.1 por defecto y entonces el puerto publicado no respondería.
 ENV APP_HOST=0.0.0.0
 ENV APP_PORT=8080
-ENV JAVA_OPTS="-XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=25.0 -XX:+ExitOnOutOfMemoryError"
+# JAVA_TOOL_OPTIONS lo aplica la JVM antes del comando de arranque: el heap
+# máximo queda en 70 % de la RAM del contenedor (compose limita `app` a 512m),
+# en lugar del 25 % que usaría la JVM si ignorara el límite del contenedor.
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=70.0"
+ENV JAVA_OPTS="-XX:InitialRAMPercentage=25.0 -XX:+ExitOnOutOfMemoryError"
 
 USER emporio
 EXPOSE 8080
 
-# La aplicación no incluye actuator: se comprueba /login, que es público.
+# Actuator está en el build y /actuator/health es público: responde 200 con
+# {"status":"UP"} cuando la aplicación y la base están operativas.
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 \
-    CMD wget -q -O /dev/null "http://127.0.0.1:${APP_PORT}/login" || exit 1
+    CMD wget -q -O /dev/null "http://127.0.0.1:8080/actuator/health" || exit 1
 
 ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]

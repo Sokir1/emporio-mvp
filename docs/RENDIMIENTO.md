@@ -36,9 +36,12 @@ Las plantillas de listado reciben `rows`, `sales`, `movements`, `lots` y el
 atributo `pagina` con el contrato de la sección 4; además incorporan controles
 accesibles de página y conservan los filtros activos en los enlaces.
 
-## 3. Restricciones e índices agregados (`V2__constraints_y_indices.sql`)
+## 3. Restricciones e índices agregados (`V2` y `V3`)
 
-La migración es aditiva. Los índices usan `CREATE INDEX IF NOT EXISTS`
+La migración es aditiva y compatible con bases ya migradas: `V2__indices_y_paginacion.sql`
+conserva los índices originales sin cambios (así una instalación existente no
+detecta un checksum distinto) y `V3__constraints_y_indices.sql` agrega solo los
+`CHECK` y los índices nuevos. Los índices usan `CREATE INDEX IF NOT EXISTS`
 (soportado por MariaDB 11.4 y H2 2.x) y los `CHECK` se aplican una sola vez
 porque Flyway versiona la migración. Los comentarios de cada objeto están en el
 SQL.
@@ -58,17 +61,18 @@ SQL.
 | `ix_sale_payment_created` | `sales(payment_method, created_at DESC)` | Historial de ventas filtrado por medio de pago |
 | `ix_movement_kind_created` | `movements(kind, created_at DESC)` | Historial filtrado por tipo de movimiento |
 
-V2 también agrega los `CHECK` que faltaban para `products.category`,
-`sales.payment_method` y `movements.kind`; las reglas numéricas y de dominio
-restantes ya existían en V1. `SqlConstraintsTest` aplica los dos archivos con Flyway sobre H2 en modo
+Los ocho índices de V2 siguen sin cambios; los cuatro últimos y los `CHECK` que
+faltaban para `products.category`, `sales.payment_method` y `movements.kind`
+los agrega V3; las reglas numéricas y de dominio restantes ya existían en V1.
+`SqlConstraintsTest` aplica los tres archivos con Flyway sobre H2 en modo
 MariaDB y comprueba los rechazos y el orden de columnas de los índices.
 
-Verificación automatizada: `SqlConstraintsTest` aplica V1 y V2 con Flyway sobre
-**H2 2.3** en modo MariaDB, comprueba que los `CHECK` rechacen datos inválidos y
-consulta `information_schema.index_columns` para validar el orden de columnas
-del índice FEFO y de los índices de historial. `MariaDbSmokeIT` conserva la
-verificación contra MariaDB real (Testcontainers) cuando se ejecuta con la
-etiqueta `mariadb-it`.
+Verificación automatizada: `SqlConstraintsTest` aplica V1, V2 y V3 con Flyway
+sobre **H2 2.3** en modo MariaDB, comprueba que los `CHECK` rechacen datos
+inválidos y consulta `information_schema.index_columns` para validar el orden
+de columnas del índice FEFO y de los índices de historial. `MariaDbSmokeIT`
+conserva la verificación contra MariaDB real (Testcontainers) cuando se ejecuta
+con la etiqueta `mariadb-it`.
 
 ## 4. Paginación
 
@@ -213,7 +217,7 @@ $env:TEST_DB_PASSWORD = 'clave-test'
 mvn -B -ntp -f verification/pom.xml test -Dtest.profile=maria-test
 ```
 
-En esta corrida Flyway aplicó V1 y V2 y el esquema validó con
+En esta corrida Flyway aplicó V1, V2 y V3 y el esquema validó con
 `spring.jpa.hibernate.ddl-auto=validate`.
 
 ## 7. Límites y compatibilidad

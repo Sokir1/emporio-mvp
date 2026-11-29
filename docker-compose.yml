@@ -50,18 +50,18 @@ services:
       DB_PASSWORD: ${MARIADB_PASSWORD:-emporio_app_dev}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-emporio_admin_dev}
-      JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=25.0 -XX:+ExitOnOutOfMemoryError}
+      # El heap máximo (70 %) lo fija JAVA_TOOL_OPTIONS en la imagen; aquí solo
+      # se agrega lo que no depende del tamaño. Evita dos MaxRAMPercentage en
+      # conflicto y respeta el mem_limit de 512m.
+      JAVA_OPTS: ${JAVA_OPTS:--XX:InitialRAMPercentage=25.0 -XX:+ExitOnOutOfMemoryError}
+    mem_limit: 512m
     depends_on:
       db:
         condition: service_healthy
     ports:
       - "${APP_PORT:-8080}:8080"
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/login"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 60s
+    # Sin healthcheck propio: se usa el HEALTHCHECK de Backend/Dockerfile
+    # (/actuator/health), de modo que no haya dos sondas distintas.
     restart: unless-stopped
 
   # --- Observabilidad opcional ------------------------------------------------

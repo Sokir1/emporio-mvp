@@ -47,7 +47,7 @@ flowchart LR
     Service --> Repos
     Queries --> Repos
     Repos -->|Hibernate valida| DB[(MariaDB 11.x)]
-    Flyway[Flyway] -->|V1 + V2| DB
+    Flyway[Flyway] -->|V1 + V2 + V3| DB
     Prometheus[Prometheus<br/>perfil observability] -.->|/actuator/prometheus| Actuator
 ```
 

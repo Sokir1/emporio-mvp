@@ -4,6 +4,8 @@ import cl.emporio.model.Location;
 import cl.emporio.model.Lot;
 import cl.emporio.model.Product;
 import cl.emporio.model.Sale;
+import cl.emporio.service.command.CancelSaleCommand;
+import cl.emporio.service.command.QualityChangeCommand;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.test.context.support.WithMockUser;
@@ -50,7 +52,7 @@ class PaginationWebTest extends WebTestSupport {
             .andExpect(content().string(containsString("page=2")))
             .andExpect(content().string(not(containsString("rel=\"next\""))));
 
-        inventory.cancelSale(primera.id, "Prueba de anulación", "supervisor");
+        inventory.cancelSale(new CancelSaleCommand(primera.id, "Prueba de anulación", "supervisor"));
         mvc.perform(get("/ventas").param("status", "ANULADA").param("size", "10"))
             .andExpect(status().isOk())
             .andExpect(content().string(containsString("Página 1 de 1")))
@@ -91,7 +93,7 @@ class PaginationWebTest extends WebTestSupport {
         recibir(producto, sala, "LOTE-BOD-1", "2", clock.today().plusDays(5));
         recibir(producto, sala, "LOTE-BOD-2", "2", clock.today().plusDays(10));
         Lot retenido = recibir(producto, sala, "LOTE-BOD-3", "2", clock.today().plusDays(15));
-        inventory.quality(retenido.id, "RETENIDO", "Revisión de prueba", "supervisor");
+        inventory.quality(new QualityChangeCommand(retenido.id, "RETENIDO", "Revisión de prueba", "supervisor"));
 
         mvc.perform(get("/bodega").param("page", "1").param("size", "1")
                 .param("quality", "APTO").param("expiry", "POR_VENCER"))

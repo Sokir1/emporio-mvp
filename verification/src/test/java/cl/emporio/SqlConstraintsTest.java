@@ -18,10 +18,12 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Verifica la migración real V1 + V2 sobre una base H2 en modo MariaDB:
- * las restricciones CHECK rechazan datos fuera de dominio y los índices
- * compuestos existen en el orden de columnas esperado. No usa el esquema
- * create-drop de Hibernate: ejecuta los mismos archivos que Flyway en MariaDB.
+ * Verifica las migraciones reales V1 + V2 + V3 sobre una base H2 en modo
+ * MariaDB: las restricciones CHECK rechazan datos fuera de dominio y los
+ * índices compuestos existen en el orden de columnas esperado. V2 conserva
+ * los índices originales y V3 agrega los CHECK y los índices nuevos. No usa
+ * el esquema create-drop de Hibernate: ejecuta los mismos archivos que Flyway
+ * en MariaDB.
  */
 @DisplayName("Migración SQL: restricciones e índices")
 class SqlConstraintsTest {
@@ -55,15 +57,15 @@ class SqlConstraintsTest {
     }
 
     @Test
-    @DisplayName("V1 y V2 se aplican con Flyway y registran dos migraciones exitosas")
+    @DisplayName("V1, V2 y V3 se aplican con Flyway y registran tres migraciones exitosas")
     void migracionesAplicadas() {
         assertThat(jdbc.queryForObject("""
             select count(*) from "flyway_schema_history" where "version" is not null
-            """, Integer.class)).isEqualTo(2);
+            """, Integer.class)).isEqualTo(3);
     }
 
     @Test
-    @DisplayName("CHECK de V1 y V2 rechaza unidad, categoría, precio, cantidad, calidad, medio de pago y tipo inválidos")
+    @DisplayName("CHECK de V1 y V3 rechaza unidad, categoría, precio, cantidad, calidad, medio de pago y tipo inválidos")
     void restriccionesRechazanValoresInvalidos() {
         long producto = producto("SQL-OK", "kg", "1000");
         long ubicacion = ubicacion("Sala SQL");

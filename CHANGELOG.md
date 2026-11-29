@@ -10,6 +10,16 @@ el proyecto usa versionado semántico. Cada versión publicada corresponde a un 
 
 ### Agregado
 
+- Paginación y filtros en SQL para ventas, movimientos, bodega, productos e
+  historial de producto (20 registros por página, máximo 100), con controles
+  accesibles y los filtros activos conservados en los enlaces
+  (`InventoryQueries.Pagina`).
+- Migración `V3__constraints_y_indices.sql`: `CHECK` de categoría de producto,
+  medio de pago y tipo de movimiento, más los índices FEFO y de historial que
+  faltaban (los índices de V2 no se duplican).
+- `SecurityHardeningTest`: suite de regresión OWASP con servidor HTTP real
+  (XSS, control de acceso, CSRF, cabeceras, fijación de sesión y bloqueo de
+  login).
 - Maven Wrapper (`mvnw` / `mvnw.cmd`) para no depender de un Maven instalado.
 - API REST versionada bajo `/api/v1` con paginación en SQL, errores RFC 7807
   (`application/problem+json`), CSRF por cookie `XSRF-TOKEN` y contrato OpenAPI 3
@@ -51,6 +61,13 @@ el proyecto usa versionado semántico. Cada versión publicada corresponde a un 
 
 ### Cambiado
 
+- `V2__indices_y_paginacion.sql` vuelve a ser idéntica a la versión publicada
+  para que Flyway no detecte un checksum distinto en bases ya migradas; todo lo
+  nuevo se aplica en `V3__constraints_y_indices.sql`.
+- Docker de producción: `HEALTHCHECK` sobre `/actuator/health`,
+  `JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=70.0` para respetar la RAM del
+  contenedor y `mem_limit: 512m` en el servicio `app`; Compose ya no duplica la
+  sonda de salud.
 - El proyecto pasó de Java 17 a Java 21.
 - `InventoryService` recibe comandos inmutables de
   `cl.emporio.service.command`; `EmporioController` traduce los `Forms` con

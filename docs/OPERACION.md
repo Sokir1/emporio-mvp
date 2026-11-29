@@ -230,22 +230,11 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=40s --retries=3 \
   CMD wget -qO- http://127.0.0.1:8080/actuator/health | grep -q '"status":"UP"' || exit 1
 ```
 
-En Compose:
-
-```yaml
-services:
-  app:
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
-      interval: 30s
-      timeout: 3s
-      retries: 3
-      start_period: 40s
-    stop_grace_period: 30s   # mayor que spring.lifecycle.timeout-per-shutdown-phase=20s
-```
-
-Si la imagen no trae `wget`, usá `curl -fsS http://127.0.0.1:8080/actuator/health`
-o el binario que ya exista en la imagen; no agregues dependencias solo por esto.
+La imagen define el `HEALTHCHECK` (`Backend/Dockerfile`). No lo dupliques en
+Compose: el servicio `app` hereda esa sonda y no necesita un bloque
+`healthcheck` propio. Si tu imagen no trae `wget`, usá
+`curl -fsS http://127.0.0.1:8080/actuator/health`, pero no agregues
+dependencias solo por esto.
 
 ### Kubernetes
 

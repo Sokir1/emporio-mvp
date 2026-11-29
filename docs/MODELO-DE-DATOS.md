@@ -1,6 +1,6 @@
 # Modelo de datos
 
-Diccionario del esquema de Emporio. La fuente de verdad es [`Backend/src/main/resources/db/migration/V1__inventario.sql`](../Backend/src/main/resources/db/migration/V1__inventario.sql) y su endurecimiento [`V2__constraints_y_indices.sql`](../Backend/src/main/resources/db/migration/V2__constraints_y_indices.sql); este documento lo traduce a una tabla legible y señala las reglas que viven en la aplicación. Si hay una diferencia, manda la migración.
+Diccionario del esquema de Emporio. La fuente de verdad es [`Backend/src/main/resources/db/migration/V1__inventario.sql`](../Backend/src/main/resources/db/migration/V1__inventario.sql), con los índices en [`V2__indices_y_paginacion.sql`](../Backend/src/main/resources/db/migration/V2__indices_y_paginacion.sql) y el endurecimiento en [`V3__constraints_y_indices.sql`](../Backend/src/main/resources/db/migration/V3__constraints_y_indices.sql); este documento lo traduce a una tabla legible y señala las reglas que viven en la aplicación. Si hay una diferencia, manda la migración.
 
 ## Convenciones
 
@@ -44,14 +44,14 @@ Restricciones: `PRIMARY KEY (id)`, `UNIQUE (username)`, `CHECK (role IN ('ADMIN'
 | `id` | `BIGINT AUTO_INCREMENT` | No | — | Clave primaria |
 | `sku` | `VARCHAR(40)` | No | — | Código único; se normaliza a mayúsculas y admite letras, números, `_` y `-` |
 | `name` | `VARCHAR(120)` | No | — | Nombre del producto |
-| `category` | `VARCHAR(40)` | No | — | Categoría de la lista fija de la aplicación |
+| `category` | `VARCHAR(40)` | No | — | Categoría de la lista fija de la aplicación (`ck_product_category` desde V3) |
 | `unit` | `VARCHAR(10)` | No | — | `kg` o `unidad` (`ck_product_unit`) |
 | `minimum_stock` | `DECIMAL(12,3)` | No | — | Stock mínimo para la alerta de reposición; mayor o igual a cero |
 | `sale_price` | `DECIMAL(12,0)` | No | — | Precio unitario en CLP entero; mayor o igual a cero |
 | `active` | `BOOLEAN` | No | `TRUE` | Producto visible y vendible; se archiva cuando no tiene existencias |
 | `description` | `VARCHAR(500)` | Sí | `NULL` | Descripción libre |
 
-Restricciones: `PRIMARY KEY (id)`, `UNIQUE (sku)`, `CHECK (unit IN ('kg','unidad'))`, `CHECK (minimum_stock >= 0 AND sale_price >= 0)`. La categoría no tiene `CHECK`; la valida `InventoryService` contra `Frutos secos`, `Quesos`, `Semillas`, `Deshidratados` y `Otros`.
+Restricciones: `PRIMARY KEY (id)`, `UNIQUE (sku)`, `CHECK (unit IN ('kg','unidad'))`, `CHECK (minimum_stock >= 0 AND sale_price >= 0)`. La categoría tiene `CHECK (category IN ('Frutos secos','Quesos','Semillas','Deshidratados','Otros'))` (`ck_product_category`, agregado en V3).
 
 ## `locations`
 
@@ -101,12 +101,12 @@ Un mismo código de lote puede aparecer varias veces: un traslado crea una fila 
 | `id` | `BIGINT AUTO_INCREMENT` | No | — | Clave primaria y número visible de venta |
 | `created_at` | `DATETIME(6)` | No | — | Fecha y hora de la venta en `America/Santiago` |
 | `actor` | `VARCHAR(80)` | No | — | Usuario que registró la venta; texto, no FK |
-| `payment_method` | `VARCHAR(20)` | No | — | `EFECTIVO`, `TARJETA` o `TRANSFERENCIA`; lo valida la aplicación |
+| `payment_method` | `VARCHAR(20)` | No | — | `EFECTIVO`, `TARJETA` o `TRANSFERENCIA` (`ck_sale_payment_method` desde V3) |
 | `total` | `DECIMAL(14,0)` | No | — | Total en CLP entero; mayor o igual a cero |
 | `cancelled` | `BOOLEAN` | No | `FALSE` | Indica si la venta fue anulada |
 | `cancellation_reason` | `VARCHAR(250)` | Sí | `NULL` | Motivo de la anulación |
 
-Restricciones: `PRIMARY KEY (id)`, `CHECK (total >= 0)`. `payment_method` no tiene `CHECK`; los tres valores se validan en `InventoryService.sell`. La anulación no borra la fila: cambia `cancelled` y guarda el motivo.
+Restricciones: `PRIMARY KEY (id)`, `CHECK (total >= 0)`, `CHECK (payment_method IN ('EFECTIVO','TARJETA','TRANSFERENCIA'))` (`ck_sale_payment_method`, agregado en V3). La anulación no borra la fila: cambia `cancelled` y guarda el motivo.
 
 ## `sale_lines`
 
@@ -129,12 +129,12 @@ Restricciones: `PRIMARY KEY (id)`, FKs a venta y lote, `CHECK (quantity > 0 AND 
 | `lot_id` | `BIGINT` | No | — | Lote afectado; FK a `lots(id)` |
 | `sale_id` | `BIGINT` | Sí | `NULL` | Venta asociada, si el movimiento nace de una venta o anulación |
 | `created_at` | `DATETIME(6)` | No | — | Fecha y hora del movimiento en `America/Santiago` |
-| `kind` | `VARCHAR(30)` | No | — | Tipo de movimiento; lo valida la aplicación |
+| `kind` | `VARCHAR(30)` | No | — | Tipo de movimiento (`ck_movement_kind` desde V3) |
 | `quantity` | `DECIMAL(12,3)` | No | — | Delta aplicado al lote; puede ser negativo, cero o positivo |
 | `actor` | `VARCHAR(80)` | No | — | Usuario responsable; texto, no FK |
 | `reason` | `VARCHAR(250)` | No | — | Motivo obligatorio o referencia generada |
 
-Restricciones: `PRIMARY KEY (id)`, FKs a lote y venta. No hay `CHECK` sobre `kind` ni sobre el signo de `quantity`. Los valores que escribe el servicio son `ENTRADA`, `TRASLADO SALIDA`, `TRASLADO ENTRADA`, `AJUSTE`, `CALIDAD`, `VENTA` y `ANULACIÓN`; el significado y el signo están en la [arquitectura](ARCHITECTURE.md#7-auditoría).
+Restricciones: `PRIMARY KEY (id)`, FKs a lote y venta, `CHECK (kind IN ('ENTRADA','VENTA','TRASLADO SALIDA','TRASLADO ENTRADA','AJUSTE','CALIDAD','ANULACIÓN'))` (`ck_movement_kind`, agregado en V3). No hay `CHECK` sobre el signo de `quantity`. Los valores que escribe el servicio son `ENTRADA`, `TRASLADO SALIDA`, `TRASLADO ENTRADA`, `AJUSTE`, `CALIDAD`, `VENTA` y `ANULACIÓN`; el significado y el signo están en la [arquitectura](ARCHITECTURE.md#7-auditoría).
 
 No hay endpoints para modificar o borrar movimientos. Si se necesita corregir un error, se registra otro movimiento (por ejemplo, un `AJUSTE`). La suma de `quantity` de todos los movimientos de un lote coincide con `lots.quantity` si el historial empieza en la creación del lote; es una invariante de la aplicación, no una restricción de base.
 
@@ -156,18 +156,29 @@ No hay endpoints para modificar o borrar movimientos. Si se necesita corregir un
 
 | Índice | Columnas | Uso previsto |
 | --- | --- | --- |
-| `ix_lot_fefo` | `product_id, location_id, expires_on` | Búsqueda de lotes vendibles por producto y ubicación |
-| `ix_lot_expiry` | `expires_on` | Alertas y reportes de vencimiento |
-| `ix_sale_date` | `created_at` | Reportes por fecha de venta |
-| `ix_movement_date` | `created_at` | Historial por fecha de movimiento |
+| `ix_lot_fefo` | `product_id, location_id, expires_on` | Búsqueda de lotes vendibles por producto y ubicación (V1) |
+| `ix_lot_expiry` | `expires_on` | Alertas y reportes de vencimiento (V1) |
+| `ix_sale_date` | `created_at` | Reportes por fecha de venta (V1) |
+| `ix_movement_date` | `created_at` | Historial por fecha de movimiento (V1) |
+| `ix_lot_product_expiry_received` | `product_id, expires_on, received_on` | FEFO y resumen de stock por producto (V2) |
+| `ix_lot_location` | `location_id` | Bodega y traslados por ubicación (V2) |
+| `ix_sale_created_desc` | `created_at DESC` | Listado de ventas más recientes primero (V2) |
+| `ix_sale_line_sale` | `sale_id` | Detalle y anulación de ventas (V2) |
+| `ix_movement_created_desc` | `created_at DESC` | Historial paginado de movimientos (V2) |
+| `ix_movement_lot` | `lot_id` | Historial por lote y auditoría (V2) |
+| `ix_product_active_name` | `active, name` | Catálogo activo ordenado por nombre (V2) |
+| `ix_sale_cancelled_created` | `cancelled, created_at` | Resumen semanal y filtro por estado (V2) |
+| `ix_lot_fefo_completo` | `product_id, location_id, quality, expires_on, received_on, id` | Selección FEFO completa (V3) |
+| `ix_lot_quality_expiry` | `quality, expires_on` | Filtros de bodega por calidad y vencimiento (V3) |
+| `ix_sale_payment_created` | `payment_method, created_at DESC` | Ventas filtradas por medio de pago (V3) |
+| `ix_movement_kind_created` | `kind, created_at DESC` | Movimientos filtrados por tipo (V3) |
 
-InnoDB crea además los índices necesarios para las claves foráneas que no tienen uno explícito. La implementación actual de FEFO carga los lotes por producto (`findByProductIdOrderByIdAsc`) y ordena en memoria, así que no aprovecha `ix_lot_fefo`; las alertas también cargan y filtran en memoria. Los índices quedan preparados para cuando las consultas se muevan a SQL (ver deuda técnica en la arquitectura).
+InnoDB crea además los índices necesarios para las claves foráneas que no tienen uno explícito. `V2__indices_y_paginacion.sql` mantiene los índices originales sin cambios (compatibilidad de checksum con bases ya migradas) y `V3__constraints_y_indices.sql` agrega solo los índices nuevos y las restricciones `CHECK`.
 
 ## Reglas que no están en la base
 
-Estas reglas se validan en `InventoryService` o en los formularios, y una escritura directa por SQL podría violarlas:
+Estas reglas se validan en `InventoryService` o en los formularios, y una escritura directa por SQL podría violarlas. Las de `products.category`, `sales.payment_method` y `movements.kind` ya se aplican con `CHECK` desde V3 y por eso no aparecen aquí:
 
-- `products.category` pertenece a una lista fija; `payment_method` y `movements.kind` tienen valores permitidos no declarados con `CHECK`.
 - `sales.total` debe ser la suma de `sale_lines.subtotal`; la base no lo verifica.
 - Cada venta debe tener entre 1 y 50 líneas de entrada (antes de agrupar productos repetidos) y al menos una línea guardada.
 - Las cantidades en `unidad` deben ser enteras y las de `kg` hasta tres decimales; la columna acepta tres decimales para ambas.

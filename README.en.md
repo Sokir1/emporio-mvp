@@ -170,7 +170,7 @@ Integration tests tagged `mariadb-it` run separately with Testcontainers: they i
 | --- | --- |
 | `Backend/` | Spring Boot project: configuration, MVC controllers, REST API, services, entities, repositories and Flyway migrations |
 | `Backend/src/main/java/cl/emporio/api/` | Versioned `/api/v1` API: controller, DTOs, RFC 7807 errors, reconciliation and OpenAPI configuration |
-| `Backend/src/main/resources/db/migration/` | Versioned schema migrations (`V1__inventario.sql`, `V2__indices_y_paginacion.sql`) |
+| `Backend/src/main/resources/db/migration/` | Versioned schema migrations (`V1__inventario.sql`, `V2__indices_y_paginacion.sql`, `V3__constraints_y_indices.sql`) |
 | `Frontend/` | 18 Thymeleaf page templates, CSS, JavaScript and the SVG brand assets |
 | `Escritorio/` | C# Windows Forms + WebView2 code, launchers and startup, backup and shutdown scripts |
 | `verification/` | Independent Maven module that compiles `Backend` sources and runs the system tests on H2 or MariaDB |
@@ -184,7 +184,7 @@ Integration tests tagged `mariadb-it` run separately with Testcontainers: they i
 
 - Sales are **internal records**: they do not issue SII tax documents (boletas or facturas). The system is not a fiscal point of sale.
 - It does not integrate scales, barcodes, purchase orders or partial returns. Cancellation returns the whole sale to its original lots.
-- Web screens keep record caps (sales: latest 100; movements: latest 200; product history: latest 100). The `/api/v1` API does paginate and filter in SQL with `page`/`size`.
+- Sales, movements, warehouse, products and product history are paginated and filtered in SQL (20 rows per page, maximum 100) by text, date, status, type, quality or location depending on the screen; the `/api/v1` API uses `page`/`size` on the same queries. The CSV export and dashboard metrics still read the full catalog.
 - The REST API covers reads, sales and reconciliation; catalog, warehouse and user administration happen in the web UI.
 - One installation serves one business; locations are warehouse spots, not branches. The available roles are `ADMIN` and `VENTAS`.
 - Observability is optional: the `observability` profile starts Prometheus and Grafana; without it there is no dashboard and the public health endpoint only reports `status`. Alerts are on-screen only (restock and expiry), with no external notifications.

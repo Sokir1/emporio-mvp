@@ -267,7 +267,7 @@ Validation with the business's own staff, catalog and operating rules is still r
 | `Backend/src/main/java/cl/emporio/config/SecurityConfig.java` | CSP, CSRF, sessions, roles, login handlers |
 | `Backend/src/main/java/cl/emporio/security/LoginAttemptService.java` | Sliding-window lockout with account-wide check |
 | `Backend/src/main/java/cl/emporio/controller/EmporioController.java` | MVC routes, single-use sale token |
-| `Backend/src/main/resources/db/migration/` | `V1__inventario.sql`, `V2__indices_y_paginacion.sql` |
+| `Backend/src/main/resources/db/migration/` | `V1__inventario.sql`, `V2__indices_y_paginacion.sql`, `V3__constraints_y_indices.sql` |
 | `verification/pom.xml` | Real-source compilation, H2, Testcontainers, JaCoCo |
 | `verification/src/test/java/cl/emporio/` | Domain, concurrency, cancellation, security and web tests |
 | `Escritorio/Emporio.ps1`, `Escritorio/Emporio.cs` | Local runtime supervision and WebView2 shell |

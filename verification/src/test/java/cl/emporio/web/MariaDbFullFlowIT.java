@@ -130,9 +130,9 @@ class MariaDbFullFlowIT {
 
         List<Map<String, Object>> historial = jdbc.queryForList(
             "select version, description, success from flyway_schema_history order by installed_rank");
-        assertThat(historial).as("V1 y V2 aplicadas por Flyway").hasSize(2);
+        assertThat(historial).as("V1, V2 y V3 aplicadas por Flyway").hasSize(3);
         assertThat(historial).extracting(fila -> Objects.toString(fila.get("version")))
-            .containsExactly("1", "2");
+            .containsExactly("1", "2", "3");
         assertThat(historial).allSatisfy(fila ->
             assertThat(String.valueOf(fila.get("success"))).isIn("true", "1"));
 
@@ -154,10 +154,12 @@ class MariaDbFullFlowIT {
             where table_schema = database()
             """, String.class).stream().map(nombre -> nombre.toLowerCase(Locale.ROOT)).toList();
         assertThat(indices)
-            .as("los índices de la migración V2 existen en MariaDB")
+            .as("los índices de las migraciones V2 y V3 existen en MariaDB")
             .contains("ix_lot_product_expiry_received", "ix_lot_location", "ix_sale_created_desc",
                 "ix_sale_line_sale", "ix_movement_created_desc", "ix_movement_lot",
-                "ix_product_active_name", "ix_sale_cancelled_created");
+                "ix_product_active_name", "ix_sale_cancelled_created",
+                "ix_lot_fefo_completo", "ix_lot_quality_expiry",
+                "ix_sale_payment_created", "ix_movement_kind_created");
 
         // El mapeo JPA se probó al arrancar: ddl-auto=validate habría fallado con
         // cualquier diferencia de columnas. Esta escritura/lectura lo confirma.

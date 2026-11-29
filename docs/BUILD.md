@@ -107,7 +107,7 @@ docker pull mariadb:11.4
 
 `MariaDbFullFlowIT` amplía la cobertura sobre el motor real:
 
-1. Flyway crea el esquema desde `V1`/`V2` y Hibernate arranca con `ddl-auto=validate` contra
+1. Flyway crea el esquema desde `V1`/`V2`/`V3` y Hibernate arranca con `ddl-auto=validate` contra
    MariaDB 11.4, sin `create-drop`.
 2. FEFO multi-lote: consume primero el lote que vence antes, deja al final el lote sin
    vencimiento y revierte por completo una venta sin stock (sin venta, líneas ni movimientos a
