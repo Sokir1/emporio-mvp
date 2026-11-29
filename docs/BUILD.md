@@ -36,48 +36,87 @@ java -jar Backend/target/emporio-1.0.0.jar
 ## Pruebas rápidas (H2, sin Docker)
 
 ```powershell
-.\mvnw.cmd -B -ntp -f verification/pom.xml test
+.\mvnw.cmd -B -ntp -f verification/pom.xml verify
 ```
 
 Usa el perfil `test` (`verification/src/test/resources/application-test.properties`) con H2 en
-memoria. Los tests etiquetados `mariadb-it` quedan excluidos por defecto.
+memoria. Los tests etiquetados `mariadb-it` quedan excluidos por defecto: el build rápido no
+levanta contenedores ni necesita el daemon de Docker encendido (se ejecutan 99 pruebas).
 
 ## Pruebas de integración con MariaDB (Testcontainers)
 
-Primero verificá que el daemon de Docker esté disponible (`docker info`). Después:
+La prueba `MariaDbSmokeIT` arranca un contenedor `mariadb:11.4` con Testcontainers, apunta
+Spring Boot a esa base mediante `@DynamicPropertySource` y deja que Flyway aplique las
+migraciones reales de `Backend/src/main/resources/db/migration`. No hace falta una base
+externa, credenciales ni variables de entorno.
+
+### Requisitos
+
+- **JDK 21 o superior** y el Maven Wrapper.
+- **Docker en ejecución** (`docker info` debe responder). En Linux, el usuario que corre Maven
+  necesita acceso al socket de Docker.
+- **Docker Engine ≥ 25** (API ≥ 1.44). El módulo fija Testcontainers `1.21.4`, que negocia esa
+  API; se verificó con Docker Desktop 29.9.2.
+- La primera ejecución descarga la imagen `mariadb:11.4` y `testcontainers/ryuk` (unos 100 MB).
+
+### Comando
 
 ```powershell
-.\mvnw.cmd -B -ntp -f verification/pom.xml clean verify "-Dgroups=mariadb-it" "-DexcludedGroups="
+.\mvnw.cmd -B -ntp -f verification/pom.xml verify "-Dgroups=mariadb-it" "-DexcludedGroups="
 ```
 
-- `-Dgroups=mariadb-it` pide ejecutar **solo** los tests con `@Tag("mariadb-it")`.
-- `-DexcludedGroups=` limpia la exclusión por defecto de esos mismos tests.
-- Sin `-Dgroups=mariadb-it`, esos tests no se ejecutan y el build no levanta contenedores.
+- `-Dgroups=mariadb-it` selecciona **solo** los tests con `@Tag("mariadb-it")`.
+- `-DexcludedGroups=` limpia la exclusión por defecto de esa misma etiqueta. Ambas son
+  properties de `verification/pom.xml`, por lo que el `-D` sí las reemplaza.
+- El `maven-surefire-plugin` incluye explícitamente las clases `*IT` (por defecto Surefire solo
+  descubre `*Test`, `Test*`, `*Tests` y `*TestCase`). La etiqueta sigue manteniéndolas fuera
+  del build rápido.
 
-Un test de integración debe etiquetarse así y arrancar el contenedor explícitamente:
+Salida esperada (recortada):
 
-```java
-@Tag("mariadb-it")
-@SpringBootTest
-@Testcontainers
-@ActiveProfiles("maria-test")
-class MiIntegracionMariaDbTest {
-
-    @Container
-    static final MariaDBContainer<?> MARIADB = new MariaDBContainer<>("mariadb:11.4");
-
-    @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", MARIADB::getJdbcUrl);
-        registry.add("spring.datasource.username", MARIADB::getUsername);
-        registry.add("spring.datasource.password", MARIADB::getPassword);
-    }
-}
+```text
+[INFO] Running Humo de MariaDB real (Testcontainers)
+[INFO] Testcontainers version: 1.21.4
+[INFO] Connected to docker: Server Version: 29.9.2, API Version: 1.56
+[INFO] Creating container for image: mariadb:11.4
+[INFO] Flyway ... Successfully applied 2 migrations to schema `emporio_it`, now at version v2
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0 -- in Humo de MariaDB real (Testcontainers)
+[INFO] BUILD SUCCESS
 ```
 
-> Actualmente no hay tests etiquetados `mariadb-it` en el repositorio; el comando anterior
-> termina en `BUILD SUCCESS` ejecutando 0 tests. La infraestructura (dependencias de
-> Testcontainers, Awaitility y filtros de Surefire) ya está lista para cuando se agreguen.
+`Tests run: 1` es esperado: hoy hay una sola clase de integración. Para ver la imagen
+descargarse antes del test, opcionalmente:
+
+```powershell
+docker pull mariadb:11.4
+```
+
+### Qué cubre la prueba
+
+`MariaDbSmokeIT` (paquete `cl.emporio.web`) verifica sobre MariaDB 11.4 real:
+
+1. Que Flyway cree el esquema (`flyway_schema_history` con migraciones exitosas y
+   `hibernate.ddl-auto=validate`, sin `create-drop`).
+2. Que `InventoryService` registre un producto, una ubicación y un lote de 10 kg.
+3. Que una venta de 0.250 kg calcule un total de $250, descuente el lote a 9.750 kg y escriba
+   una línea de venta y un movimiento `VENTA`.
+4. Que los datos queden consultables con SQL directo (`JdbcTemplate`) en la misma base.
+
+### En CI
+
+El job **Integración con MariaDB** de `.github/workflows/ci.yml` corre exactamente el comando
+anterior en `ubuntu-latest`, donde Docker ya está disponible. Antes comprueba `docker info` y
+descarga `mariadb:11.4` para que el log muestre la imagen usada. El contenedor lo administra
+Testcontainers y se destruye al terminar la JVM, así que no hay puerto fijo ni limpieza manual.
+El job tiene `timeout-minutes: 20`; el caché de Maven de `setup-java` evita volver a bajar
+dependencias entre corridas.
+
+### Si no querés Testcontainers
+
+El perfil `maria-test` (`-Dtest.profile=maria-test` + `TEST_DB_URL`, `TEST_DB_USER`,
+`TEST_DB_PASSWORD`) sigue disponible para apuntar la suite a una MariaDB levantada aparte. El
+CI no lo usa: la vía con Testcontainers es la que garantiza una base limpia y aislada en cada
+corrida.
 
 ## Cobertura (JaCoCo)
 
@@ -108,5 +147,5 @@ SpotBugs corre en la fase `verify` con `effort=Max` y `threshold=Medium`; el rep
 | maven-surefire-plugin | 3.5.4 |
 | spotbugs-maven-plugin | 4.8.6.8 |
 | jacoco-maven-plugin | 0.8.16 |
-| Testcontainers | 1.21.3 (BOM de Spring Boot) |
+| Testcontainers | 1.21.4 (property `testcontainers.version`) |
 | Awaitility | 4.2.2 (BOM de Spring Boot) |
