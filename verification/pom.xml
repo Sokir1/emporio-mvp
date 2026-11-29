@@ -142,7 +142,7 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
-        <version>3.5.4</version>
+        <version>3.6.1</version>
         <configuration>
           <!-- Los tests de integración con MariaDB/Testcontainers quedan fuera del build rápido.
                Ambas son properties: `-Dgroups=mariadb-it -DexcludedGroups=` los habilita. -->
