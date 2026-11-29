@@ -1,6 +1,5 @@
 package cl.emporio.web;
 
-import cl.emporio.controller.Forms;
 import cl.emporio.model.AppUser;
 import cl.emporio.model.Location;
 import cl.emporio.model.Product;
@@ -14,6 +13,11 @@ import cl.emporio.repository.SupplierRepository;
 import cl.emporio.repository.UserRepository;
 import cl.emporio.service.BusinessClock;
 import cl.emporio.service.InventoryService;
+import cl.emporio.service.command.LocationCommand;
+import cl.emporio.service.command.ProductCommand;
+import cl.emporio.service.command.ReceiveLotCommand;
+import cl.emporio.service.command.SaleLineInput;
+import cl.emporio.service.command.SellCommand;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -150,33 +154,18 @@ class AccessibilityWebTest {
 
         // Datos mínimos para que las tablas, los selectores y las filas de detalle se
         // rendericen con contenido real (bodega necesita un lote y dos ubicaciones).
-        Forms.ProductForm producto = new Forms.ProductForm();
-        producto.sku = "ACC-01";
-        producto.name = "Almendras de prueba";
-        producto.category = "Frutos secos";
-        producto.unit = "kg";
-        producto.minimumStock = new BigDecimal("1");
-        producto.salePrice = new BigDecimal("1200");
-        Product guardado = inventory.saveProduct(null, producto);
+        Product guardado = inventory.saveProduct(new ProductCommand(null, "ACC-01", "Almendras de prueba",
+            "Frutos secos", "kg", new BigDecimal("1"), new BigDecimal("1200"), ""));
 
         Location sala = ubicacion("Sala principal", "Junto al mesón");
         ubicacion("Refrigeración", "Cámara de frío");
 
-        Forms.ReceiptForm entrada = new Forms.ReceiptForm();
-        entrada.productId = guardado.id;
-        entrada.locationId = sala.id;
-        entrada.code = "ACC-LOTE-1";
-        entrada.quantity = new BigDecimal("10");
-        entrada.unitCost = new BigDecimal("800");
-        entrada.receivedOn = clock.today();
-        entrada.expiresOn = clock.today().plusDays(20);
-        entrada.quality = "APTO";
-        entrada.reason = "Recepción de prueba de accesibilidad";
-        inventory.receive(entrada, USUARIO);
+        inventory.receive(new ReceiveLotCommand(guardado.id, sala.id, null, "ACC-LOTE-1",
+            new BigDecimal("10"), new BigDecimal("800"), clock.today(), clock.today().plusDays(20),
+            "APTO", "Recepción de prueba de accesibilidad", USUARIO));
 
-        inventory.sell(sala.id,
-            List.of(new InventoryService.SaleItem(guardado.id, new BigDecimal("1"))),
-            "EFECTIVO", USUARIO);
+        inventory.sell(new SellCommand(sala.id,
+            List.of(new SaleLineInput(guardado.id, new BigDecimal("1"))), "EFECTIVO", USUARIO));
 
         cliente = HttpClient.newBuilder()
             .cookieHandler(new CookieManager())
@@ -421,10 +410,7 @@ class AccessibilityWebTest {
     }
 
     private Location ubicacion(String nombre, String descripcion) {
-        Forms.LocationForm form = new Forms.LocationForm();
-        form.name = nombre;
-        form.description = descripcion;
-        return inventory.saveLocation(null, form);
+        return inventory.saveLocation(new LocationCommand(null, nombre, descripcion));
     }
 
     private String base() {
