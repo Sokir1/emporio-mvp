@@ -1,0 +1,68 @@
+name: Solicitud de funcionalidad
+description: Propone una mejora para las ventas, el inventario, la bodega o la operación.
+title: "[Mejora]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Antes de proponer, revisa el alcance en el README: el sistema no emite
+        boletas ni facturas del SII y atiende un solo negocio. Las mejoras de
+        dominio deben respetar las reglas de FEFO, stock, anulación y auditoría.
+
+  - type: textarea
+    id: problema
+    attributes:
+      label: Problema u oportunidad
+      description: ¿Qué necesidad real del emporio no está cubierta hoy?
+      placeholder: Al recibir mercadería no se puede...
+    validations:
+      required: true
+
+  - type: textarea
+    id: propuesta
+    attributes:
+      label: Propuesta
+      description: Describe el comportamiento esperado y las reglas de negocio.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: alcance
+    attributes:
+      label: Área principal
+      options:
+        - Dominio e inventario (FEFO, lotes, ventas, movimientos)
+        - Interfaz web y plantillas Thymeleaf
+        - Aplicación de escritorio Windows
+        - Operación, Docker y despliegue
+        - Pruebas, calidad o documentación
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternativas
+    attributes:
+      label: Alternativas consideradas
+      description: Soluciones simples o parches que ya probaste y por qué no alcanzan.
+    validations:
+      required: false
+
+  - type: textarea
+    id: contexto
+    attributes:
+      label: Contexto adicional
+      description: Capturas, ejemplos del negocio o referencias; sin datos personales ni credenciales.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: confirmaciones
+    attributes:
+      label: Confirmaciones
+      options:
+        - label: Busqué en los issues existentes y no encontré esta propuesta.
+          required: true
+        - label: La propuesta respeta las reglas de dominio descritas en el README.
+          required: false

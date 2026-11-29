@@ -1,0 +1,77 @@
+name: Reporte de error
+description: Informa un fallo reproducible del sistema de ventas e inventario.
+title: "[Error]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por reportar. No incluyas contraseñas, datos reales de clientes
+        ni respaldos de la base. Para vulnerabilidades usa el enlace de
+        seguridad de la página de issues, no este formulario.
+
+  - type: textarea
+    id: descripcion
+    attributes:
+      label: Descripción del problema
+      description: ¿Qué esperabas que ocurriera y qué ocurrió realmente?
+      placeholder: Al anular una venta con dos lotes, la reposición...
+    validations:
+      required: true
+
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Pasos para reproducirlo
+      description: Sé lo más específico posible; incluye producto, lote, ubicación y usuario si aplica.
+      placeholder: |
+        1. Iniciar sesión como ADMIN.
+        2. Registrar una venta de 2 kg del producto X.
+        3. Anular la venta indicando un motivo.
+        4. Ver el stock del lote.
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Versión o commit
+      description: Etiqueta, rama o hash donde ocurre el problema.
+      placeholder: v1.0.0 o 79e153b
+    validations:
+      required: true
+
+  - type: dropdown
+    id: entorno
+    attributes:
+      label: Entorno
+      description: ¿Cómo estás ejecutando el sistema?
+      options:
+        - Docker Compose
+        - Ejecución local con Maven Wrapper
+        - Aplicación de escritorio (Windows + WebView2)
+        - Otro (indícalo en la descripción)
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidencia
+    attributes:
+      label: Logs o evidencia
+      description: Pega solo fragmentos relevantes y sin datos sensibles.
+      render: shell
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: confirmaciones
+    attributes:
+      label: Confirmaciones
+      options:
+        - label: Busqué en los issues existentes y no encontré este problema.
+          required: true
+        - label: El reporte no contiene credenciales, datos de clientes ni respaldos.
+          required: true
+        - label: Puedo reproducir el problema con los pasos indicados.
+          required: false

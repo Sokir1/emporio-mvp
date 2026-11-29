@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Reportar una vulnerabilidad
+    url: https://github.com/Sokir1/emporio-mvp/security/advisories/new
+    about: No abras un issue público para problemas de seguridad; usa el reporte privado.
+  - name: Guía de compilación y verificación
+    url: https://github.com/Sokir1/emporio-mvp/blob/main/docs/BUILD.md
+    about: Comandos para compilar, correr las pruebas y generar la cobertura.
+  - name: Guía de despliegue
+    url: https://github.com/Sokir1/emporio-mvp/blob/main/docs/DESPLIEGUE.md
+    about: Variables de entorno, Docker Compose, respaldos y recomendaciones de producción.
