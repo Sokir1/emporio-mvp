@@ -149,6 +149,22 @@ class IdempotenciaVentasTest {
     }
 
     @Test
+    @DisplayName("Cien ventas fallidas no dejan ninguna entrada registrada")
+    void cienVentasFallidasNoDejanEntradas() {
+        IdempotenciaVentas idempotencia = new IdempotenciaVentas(Duration.ofHours(1), 100);
+
+        for (int i = 0; i < 100; i++) {
+            String clave = "clave-fallida-" + i;
+            assertThatThrownBy(() -> idempotencia.ejecutar("vendedor", clave, () -> {
+                throw new IllegalStateException("falló la venta");
+            }))
+                .isInstanceOf(IllegalStateException.class);
+        }
+
+        assertThat(idempotencia.entradasRegistradas()).isZero();
+    }
+
+    @Test
     @DisplayName("Dos peticiones simultáneas con la misma clave ejecutan una sola venta")
     void dosPeticionesSimultaneasEjecutanUnaSolaVenta() throws Exception {
         IdempotenciaVentas idempotencia = new IdempotenciaVentas(Duration.ofHours(1), 100);
