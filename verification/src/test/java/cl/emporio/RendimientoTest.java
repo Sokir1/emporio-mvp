@@ -20,6 +20,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -51,6 +52,7 @@ class RendimientoTest {
     @Autowired PlatformTransactionManager tm;
     @Autowired MockMvc mvc;
     @Autowired SessionFactory sessionFactory;
+    @Autowired ReportesService reportes;
 
     @BeforeEach void sembrarDatos() {
         new TransactionTemplate(tm).executeWithoutResult(tx -> {
@@ -132,6 +134,99 @@ class RendimientoTest {
         }
     }
 
+    /**
+     * El resumen del reporte ejecutivo debe resolver el período y sus líneas en SQL:
+     * como máximo dos consultas sin importar cuántas ventas haya, con {@code hasta}
+     * aplicado en la base y la misma agregación de costo/margen del reporte.
+     */
+    @Test
+    @WithMockUser(username = "admin", roles = "ADMIN")
+    @DisplayName("resumenVentas respeta hasta en SQL y no hace N+1")
+    void resumenVentasRespetaHastaYNoHaceN1() {
+        LocalDate desde = clock.today().minusDays(1);
+        LocalDate hasta = clock.today();
+        new TransactionTemplate(tm).executeWithoutResult(tx -> {
+            movements.deleteAllInBatch(); lines.deleteAllInBatch(); sales.deleteAllInBatch();
+            lots.deleteAllInBatch(); products.deleteAllInBatch(); locations.deleteAllInBatch(); suppliers.deleteAllInBatch();
+
+            Location sala = new Location();
+            sala.name = "Sala del resumen"; sala.description = "Consulta batch del reporte";
+            locations.save(sala);
+
+            List<Product> catalogo = List.of(
+                producto("RES-ALMENDRA", "Almendra del resumen", "1000"),
+                producto("RES-NUEZ", "Nuez del resumen", "1500"),
+                producto("RES-BORDE", "Producto de borde", "250"));
+            products.saveAll(catalogo);
+
+            Lot loteAlmendra = lote(catalogo.get(0), sala, "RES-LOTE-ALMENDRA", "600");
+            Lot loteNuez = lote(catalogo.get(1), sala, "RES-LOTE-NUEZ", "900");
+            Lot loteBorde = lote(catalogo.get(2), sala, "RES-LOTE-BORDE", "100");
+            lots.saveAll(List.of(loteAlmendra, loteNuez, loteBorde));
+
+            // 40 ventas dentro del período, dos líneas cada una y total consistente.
+            for (int i = 0; i < 40; i++) {
+                Sale venta = venta(clock.now().minusMinutes(i + 1L), new BigDecimal("5000"));
+                sales.save(venta);
+                lines.saveAll(List.of(
+                    linea(venta, loteAlmendra, "2", "1000", "2000"),
+                    linea(venta, loteNuez, "2", "1500", "3000")));
+            }
+            // Bordes inclusivos (primer instante de desde y último de hasta) y una
+            // venta de cada día vecino, que el filtro SQL debe dejar fuera.
+            sembrarVentaDeBorde(loteBorde, desde.atStartOfDay(), "250");
+            sembrarVentaDeBorde(loteBorde, hasta.atTime(23, 59, 59), "250");
+            sembrarVentaDeBorde(loteBorde, desde.minusDays(1).atTime(23, 59, 59), "999999");
+            sembrarVentaDeBorde(loteBorde, hasta.plusDays(1).atStartOfDay(), "999999");
+        });
+
+        reportes.resumenVentas(desde, hasta); // calienta la consulta; no se mide.
+
+        Statistics stats = sessionFactory.getStatistics();
+        stats.setStatisticsEnabled(true);
+        stats.clear();
+        ReportesService.ResumenVentas resumen = reportes.resumenVentas(desde, hasta);
+        long consultas = stats.getPrepareStatementCount();
+        System.out.println("PERF|resumenVentas|consultas=" + consultas + "|ventas=42");
+
+        assertThat(consultas)
+            .as("consultas SQL del resumen de ventas")
+            .isLessThanOrEqualTo(2);
+        assertThat(resumen.cantidadVentas())
+            .as("las ventas de los días vecinos quedan fuera del período")
+            .isEqualTo(42);
+        assertThat(resumen.ingresoTotalCents())
+            .as("40 × $5.000 + dos bordes de $250; las ventas vecinas no suman")
+            .isEqualTo(20_050_000L);
+        assertThat(resumen.principales()).hasSize(3);
+
+        ReportesService.ProductoVendido nuez = resumen.principales().get(0);
+        assertThat(nuez.sku()).isEqualTo("RES-NUEZ");
+        assertThat(nuez.cantidad()).isEqualByComparingTo("80");
+        assertThat(nuez.ingresoCents()).isEqualTo(12_000_000L);
+        assertThat(nuez.costoCents()).isEqualTo(7_200_000L);
+        assertThat(nuez.margenCents()).isEqualTo(4_800_000L);
+
+        ReportesService.ProductoVendido almendra = resumen.principales().get(1);
+        assertThat(almendra.sku()).isEqualTo("RES-ALMENDRA");
+        assertThat(almendra.cantidad()).isEqualByComparingTo("80");
+        assertThat(almendra.ingresoCents()).isEqualTo(8_000_000L);
+        assertThat(almendra.costoCents()).isEqualTo(4_800_000L);
+        assertThat(almendra.margenCents()).isEqualTo(3_200_000L);
+
+        ReportesService.ProductoVendido borde = resumen.principales().get(2);
+        assertThat(borde.sku()).isEqualTo("RES-BORDE");
+        assertThat(borde.cantidad()).isEqualByComparingTo("2");
+        assertThat(borde.ingresoCents()).isEqualTo(50_000L);
+        assertThat(borde.costoCents()).isEqualTo(20_000L);
+        assertThat(borde.margenCents()).isEqualTo(30_000L);
+
+        assertThat(resumen.principales()).allSatisfy(producto ->
+            assertThat(producto.costoCents() + producto.margenCents())
+                .as("costo + margen = ingreso de " + producto.sku())
+                .isEqualTo(producto.ingresoCents()));
+    }
+
     @Test @WithMockUser(username = "admin", roles = "ADMIN")
     void paginacionExponePaginaYSoloCargaLaPagina() throws Exception {
         InventoryQueries.Pagina<?> ventas = paginaDe("/ventas", "2", "5");
@@ -182,6 +277,43 @@ class RendimientoTest {
         org.assertj.core.api.Assertions.assertThat(ventas.size()).isEqualTo(100);
         org.assertj.core.api.Assertions.assertThat(ventas.items()).hasSize(100);
         org.assertj.core.api.Assertions.assertThat(ventas.total()).isEqualTo(VENTAS);
+    }
+
+    private static Product producto(String sku, String nombre, String precio) {
+        Product producto = new Product();
+        producto.sku = sku; producto.name = nombre; producto.category = "Frutos secos";
+        producto.unit = "kg"; producto.minimumStock = BigDecimal.ZERO;
+        producto.salePrice = new BigDecimal(precio); producto.active = true;
+        return producto;
+    }
+
+    private static Lot lote(Product producto, Location ubicacion, String codigo, String costo) {
+        Lot lote = new Lot();
+        lote.product = producto; lote.location = ubicacion; lote.code = codigo;
+        lote.quantity = new BigDecimal("100"); lote.unitCost = new BigDecimal(costo);
+        lote.receivedOn = LocalDate.now(); lote.expiresOn = LocalDate.now().plusDays(30);
+        lote.quality = "APTO";
+        return lote;
+    }
+
+    private static Sale venta(LocalDateTime fecha, BigDecimal total) {
+        Sale venta = new Sale();
+        venta.createdAt = fecha; venta.actor = "admin"; venta.paymentMethod = "EFECTIVO";
+        venta.total = total; venta.cancelled = false;
+        return venta;
+    }
+
+    private static SaleLine linea(Sale venta, Lot lote, String cantidad, String precio, String subtotal) {
+        SaleLine linea = new SaleLine();
+        linea.sale = venta; linea.lot = lote; linea.quantity = new BigDecimal(cantidad);
+        linea.unitPrice = new BigDecimal(precio); linea.subtotal = new BigDecimal(subtotal);
+        return linea;
+    }
+
+    private void sembrarVentaDeBorde(Lot lote, LocalDateTime fecha, String total) {
+        Sale venta = venta(fecha, new BigDecimal(total));
+        sales.save(venta);
+        lines.save(linea(venta, lote, "1", total, total));
     }
 
     private InventoryQueries.Pagina<?> paginaDe(String path, String page, String size) throws Exception {
