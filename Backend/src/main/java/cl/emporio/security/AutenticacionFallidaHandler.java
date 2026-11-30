@@ -61,7 +61,8 @@ public class AutenticacionFallidaHandler implements AuthenticationFailureHandler
         response.sendRedirect(request.getContextPath() + "/login?error");
     }
 
-    private static void redirigirBloqueo(HttpServletRequest request, HttpServletResponse response, long minutos)
+    /** Compartido con {@link LoginBloqueoFiltro} para no duplicar el destino del bloqueo. */
+    static void redirigirBloqueo(HttpServletRequest request, HttpServletResponse response, long minutos)
             throws IOException {
         response.sendRedirect(request.getContextPath() + "/login/bloqueado?minutos=" + Math.max(1, minutos));
     }

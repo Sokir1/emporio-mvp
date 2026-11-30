@@ -9,6 +9,7 @@ import cl.emporio.security.AutenticacionExitosaHandler;
 import cl.emporio.security.AutenticacionFallidaHandler;
 import cl.emporio.security.IdentificadorPeticion;
 import cl.emporio.security.LoginAttemptService;
+import cl.emporio.security.LoginBloqueoFiltro;
 import cl.emporio.security.PaginaSeguridad;
 import cl.emporio.security.PuntoEntradaAutenticacion;
 import org.springframework.beans.factory.annotation.Value;
@@ -31,6 +32,7 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.header.writers.PermissionsPolicyHeaderWriter;
@@ -102,9 +104,9 @@ public class SecurityConfig {
      * lanzara desde aquí, quedaría envuelta en {@code InternalAuthenticationServiceException}
      * y el filtro la registraría como error interno en cada intento.</p>
      *
-     * <p>El bloqueo se consulta por usuario: si un par usuario/IP alcanzó el límite, la
-     * cuenta queda bloqueada para cualquier IP; el detalle de intentos se sigue guardando
-     * por usuario + IP.</p>
+     * <p>El bloqueo se consulta por usuario: cuando hay pares bloqueados de al menos tres
+     * IPs distintas la cuenta queda bloqueada para cualquier IP; el detalle de intentos
+     * se sigue guardando por usuario + IP.</p>
      */
     @Bean
     UserDetailsService users(UserRepository repository, LoginAttemptService intentos) {
@@ -243,6 +245,10 @@ public class SecurityConfig {
             // El handler plano entrega el token sin enmascarar para que el JS lo reenvíe
             // tal cual en la cabecera X-XSRF-TOKEN; ver docs/SEGURIDAD.md.
             .csrf(c -> c.csrfTokenRepository(csrf).csrfTokenRequestHandler(csrfHandler))
+            // Un par usuario/IP bloqueado se corta antes de validar credenciales: no
+            // vuelve a contar el intento y queda auditado como LOGIN_BLOQUEADO.
+            .addFilterBefore(new LoginBloqueoFiltro(intentos, auditoria, identificador),
+                UsernamePasswordAuthenticationFilter.class)
             .exceptionHandling(e -> e
                 // Los clientes de /api/v1 siempre reciben JSON 401/403; el navegador
                 // conserva la redirección al login y la página de acceso denegado.

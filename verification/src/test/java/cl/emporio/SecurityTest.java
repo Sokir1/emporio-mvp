@@ -91,7 +91,7 @@ class SecurityTest {
                     .andExpect(redirectedUrl("/login/bloqueado?minutos=5"));
             }
         }
-        assertThat(intentos.estaBloqueadoUsuario(usuario)).isTrue();
+        assertThat(intentos.estaBloqueado(usuario, "127.0.0.1")).isTrue();
 
         // Los intentos posteriores siguen bloqueados, sin volver a contar.
         mvc.perform(post("/login").with(csrf())
