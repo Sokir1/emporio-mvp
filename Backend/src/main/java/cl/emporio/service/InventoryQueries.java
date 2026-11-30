@@ -84,7 +84,7 @@ public class InventoryQueries {
             : products.buscar(!archivados,cat,q,patron(q),archivados ? "" : estado(status),
                 clock.today(),solicitud);
         if (fueraDeRango(pagina)) {
-            PageRequest ultima=solicitud.withPage(pagina.getTotalPages()-1);
+            PageRequest ultima=solicitud.withPage(ultimaPagina(pagina));
             pagina=sinFiltros ? products.findByActiveTrue(ultima)
                 : products.buscar(!archivados,cat,q,patron(q),archivados ? "" : estado(status),
                     clock.today(),ultima);
@@ -115,7 +115,7 @@ public class InventoryQueries {
             inicioDia(desde),finDia(hasta),solicitud);
         if (fueraDeRango(pagina)) {
             pagina=sales.buscar(saleId,q,patron(q),estadoVenta(status),pago(payment),
-                inicioDia(desde),finDia(hasta),solicitud.withPage(pagina.getTotalPages()-1));
+                inicioDia(desde),finDia(hasta),solicitud.withPage(ultimaPagina(pagina)));
         }
         return Pagina.de(pagina);
     }
@@ -140,7 +140,7 @@ public class InventoryQueries {
         if (q.isEmpty() && filtro.isEmpty() && desde==null && hasta==null) {
             Page<Long> ids=movements.findIds(solicitud);
             if (fueraDeRango(ids)) {
-                ids=movements.findIds(solicitud.withPage(ids.getTotalPages()-1));
+                ids=movements.findIds(solicitud.withPage(ultimaPagina(ids)));
             }
             if (ids.isEmpty()) {
                 return new Pagina<>(List.of(),ids.getNumber()+1,ids.getSize(),ids.getTotalElements(),
@@ -159,7 +159,7 @@ public class InventoryQueries {
         Page<Movement> pagina=movements.buscar(null,q,patron(q),filtro,inicioDia(desde),finDia(hasta),solicitud);
         if (fueraDeRango(pagina)) {
             pagina=movements.buscar(null,q,patron(q),filtro,inicioDia(desde),finDia(hasta),
-                solicitud.withPage(pagina.getTotalPages()-1));
+                solicitud.withPage(ultimaPagina(pagina)));
         }
         return Pagina.de(pagina);
     }
@@ -177,7 +177,7 @@ public class InventoryQueries {
             finDia(hasta),solicitud);
         if (fueraDeRango(pagina)) {
             pagina=movements.buscar(productId,q,patron(q),filtro,inicioDia(desde),finDia(hasta),
-                solicitud.withPage(pagina.getTotalPages()-1));
+                solicitud.withPage(ultimaPagina(pagina)));
         }
         return Pagina.de(pagina);
     }
@@ -203,7 +203,7 @@ public class InventoryQueries {
             ? lots.findByQuantityGreaterThan(BigDecimal.ZERO,solicitud)
             : lots.buscar(locationId,cal,ven,clock.today(),clock.today().plusDays(14),q,patron(q),solicitud);
         if (fueraDeRango(pagina)) {
-            PageRequest ultima=solicitud.withPage(pagina.getTotalPages()-1);
+            PageRequest ultima=solicitud.withPage(ultimaPagina(pagina));
             pagina=locationId==null && cal.isEmpty() && ven.isEmpty() && q.isEmpty()
                 ? lots.findByQuantityGreaterThan(BigDecimal.ZERO,ultima)
                 : lots.buscar(locationId,cal,ven,clock.today(),clock.today().plusDays(14),q,patron(q),ultima);
@@ -308,9 +308,19 @@ public class InventoryQueries {
 
     private static int tamano(int size) { return size<1 ? 20 : Math.min(100,size); }
 
-    /** Una página pedida más allá del final se sirve como la última página real. */
+    /**
+     * Una página pedida más allá del final se sirve como la última página real.
+     * Sin resultados no existe ninguna página con contenido: la única real es la
+     * primera, así que cualquier otra página solicitada también se normaliza a
+     * {@code page=1} (con {@code totalPages=1} e {@code items} vacío).
+     */
     private static boolean fueraDeRango(Page<?> pagina) {
-        return pagina.getTotalPages()>0 && pagina.getNumber()>=pagina.getTotalPages();
+        return pagina.getNumber()>=Math.max(1,pagina.getTotalPages());
+    }
+
+    /** Índice 0-based de la última página real; 0 cuando el listado está vacío. */
+    private static int ultimaPagina(Page<?> pagina) {
+        return Math.max(0,pagina.getTotalPages()-1);
     }
 
     private static LocalDateTime inicioDia(LocalDate fecha) {
