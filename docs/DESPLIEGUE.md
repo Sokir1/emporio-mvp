@@ -294,6 +294,11 @@ Las ventas y movimientos guardan el nombre del usuario como texto (`actor`), as�
 que el historial no se rompe. No borres usuarios si aún puedes entrar por
 **Mi cuenta**.
 
+En el paquete portable de Windows (`Escritorio`), la clave inicial y las
+credenciales de MariaDB quedan en `datos\CREDENCIALES.txt`, que se crea una sola
+vez con ACL del usuario que instaló; el detalle está en
+[ESCRITORIO.md](ESCRITORIO.md).
+
 ### Límites de recursos y logs
 
 El stack de desarrollo ya limita `app` a `mem_limit: 512m`. Puedes ajustar el

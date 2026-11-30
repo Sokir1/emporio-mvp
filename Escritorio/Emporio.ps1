@@ -6,6 +6,7 @@ $dataRoot=Join-Path $appRoot 'datos'
 $mariaRoot=Join-Path $appRoot 'runtime\mariadb'
 $javaExe=Join-Path $appRoot 'runtime\java\bin\java.exe'
 $configFile=Join-Path $dataRoot 'configuracion.json'
+$credencialesFile=Join-Path $dataRoot 'CREDENCIALES.txt'
 $appPidFile=Join-Path $dataRoot 'aplicacion.pid'
 $dbClientFile=Join-Path $dataRoot 'conexion.ini'
 $dbRootFile=Join-Path $dataRoot 'administracion.ini'
@@ -134,6 +135,9 @@ FLUSH PRIVILEGES;
 "@
 $bootstrapSql | & "$mariaRoot\bin\mariadb.exe" "--defaults-extra-file=$dbRootFile" --default-character-set=utf8mb4
 if ($LASTEXITCODE -ne 0) { throw 'No se pudo abrir la base del negocio.' }
+# Las credenciales se escriben una sola vez: si el primer arranque murió a medias,
+# el siguiente completa el archivo, pero uno existente nunca se pisa.
+if (-not (Test-Path -LiteralPath $credencialesFile)) {
 @"
 EMPORIO - ACCESO INICIAL
 
@@ -149,7 +153,27 @@ Puerto: $($settings.databasePort)
 Base: emporio
 Usuario: emporio_app
 Contraseña: $($settings.dbPassword)
-"@ | Set-Content -LiteralPath "$appRoot\CREDENCIALES.txt" -Encoding UTF8
+"@ | Set-Content -LiteralPath $credencialesFile -Encoding UTF8
+    $sistemaDeArchivos=$null
+    try {
+        if (Get-Command Get-Volume -ErrorAction SilentlyContinue) {
+            $letra=(Get-Item $dataRoot).PSDrive.Name
+            $sistemaDeArchivos=(Get-Volume -DriveLetter $letra -ErrorAction Stop).FileSystemType
+        }
+    } catch { Write-Warning 'No se pudo comprobar el sistema de archivos de la carpeta de datos.' }
+    if ($sistemaDeArchivos -in @('FAT','FAT32','exFAT')) {
+        Write-Warning "El volumen $letra no admite ACL (FAT/exFAT): CREDENCIALES.txt queda sin restricción de permisos."
+    } elseif ($sistemaDeArchivos) {
+        $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        & icacls $credencialesFile /inheritance:r /grant:r "*$sid:F" "*S-1-5-18:F" "*S-1-5-32-544:F" | Out-Null
+        if ($LASTEXITCODE -ne 0) { Write-Warning 'No se pudo restringir CREDENCIALES.txt; revisa los permisos a mano.' }
+    } else {
+        Write-Warning 'Get-Volume no está disponible: CREDENCIALES.txt queda sin ACL.'
+    }
+}
+# La instalación anterior dejaba el TXT en la raíz del paquete: no sobrevive al arranque.
+$credencialesLegado=Join-Path $appRoot 'CREDENCIALES.txt'
+if (Test-Path -LiteralPath $credencialesLegado) { Remove-Item -LiteralPath $credencialesLegado -Force }
 
 $env:DB_URL="jdbc:mariadb://127.0.0.1:$($settings.databasePort)/emporio"
 $env:DB_USER='emporio_app'; $env:DB_PASSWORD=$settings.dbPassword
@@ -172,7 +196,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $backupRoot $dailyBackup))) {
 }
 if (-not $SinAbrir) { Start-Process $localUrl }
 "Emporio abierto: $localUrl"
-'Credenciales iniciales en CREDENCIALES.txt.'
+"Credenciales de acceso en $credencialesFile."
 } finally {
     if ($ownsLock) { $serviceLock.ReleaseMutex() }
     $serviceLock.Dispose()
