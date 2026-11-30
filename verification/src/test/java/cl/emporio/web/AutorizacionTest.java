@@ -95,6 +95,9 @@ class AutorizacionTest extends WebTestSupport {
         ruta("GET", "/entradas/nueva", Rol.ADMIN),
         ruta("POST", "/entradas/nueva", Rol.ADMIN),
         ruta("GET", "/bodega", Rol.AUTENTICADO),
+        // Etiqueta imprimible por lote: solo lectura y con los mismos datos que /bodega
+        // y el detalle del producto, así que la ven ADMIN y VENTAS (rol AUTENTICADO).
+        ruta("GET", "/bodega/lotes/{id}/etiqueta", Rol.AUTENTICADO),
         ruta("POST", "/bodega/trasladar", Rol.ADMIN),
         ruta("POST", "/bodega/ajustar", Rol.ADMIN),
         ruta("POST", "/bodega/calidad", Rol.ADMIN),
