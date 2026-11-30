@@ -5,6 +5,7 @@ import cl.emporio.model.Lot;
 import cl.emporio.model.Movement;
 import cl.emporio.model.Product;
 import cl.emporio.service.ReportesService;
+import cl.emporio.service.command.ReceiveLotCommand;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,6 +16,7 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -159,5 +161,63 @@ class ReportesEjecutivoTest extends WebTestSupport {
         assertThat(discrepancia.diferencia()).isEqualByComparingTo("3.000");
         assertThat(discrepancia.movimientos()).isEqualTo(1);
         assertThat(conciliacion.diferenciaTotalAbsoluta()).isEqualByComparingTo("3.000");
+    }
+
+    @Test
+    @WithMockUser(username = "admin", roles = "ADMIN")
+    @DisplayName("El margen por producto descuenta el costo del lote original")
+    void margenPorProducto() throws Exception {
+        Product producto = producto("REP-MARGEN", "Almendra con margen", "kg", "1", "1000");
+        Location bodega = ubicacion("Bodega con margen");
+        recibirConCosto(producto, bodega, "LOTE-MARGEN-01", "5", "600", clock.today().plusDays(10));
+        // Venta de 2 unidades a $1.000 con costo de lote $600: costo $1.200 y margen $800.
+        vender(bodega, producto, "2");
+
+        ReportesService.ResumenVentas resumen = reportes.resumenVentas(clock.today(), clock.today());
+
+        assertThat(resumen.cantidadVentas()).isEqualTo(1);
+        assertThat(resumen.ingresoTotalCents()).isEqualTo(200_000L);
+        assertThat(resumen.principales()).hasSize(1);
+
+        ReportesService.ProductoVendido vendido = resumen.principales().get(0);
+        assertThat(vendido.cantidad()).isEqualByComparingTo("2");
+        assertThat(vendido.ingresoCents()).isEqualTo(200_000L);
+        assertThat(vendido.costoCents()).isEqualTo(120_000L);
+        assertThat(vendido.costoClp()).isEqualByComparingTo("1200");
+        assertThat(vendido.margenCents()).isEqualTo(80_000L);
+        assertThat(vendido.margenClp()).isEqualByComparingTo("800");
+        assertThat(vendido.costoCents() + vendido.margenCents())
+            .as("costo estimado + margen = ingreso del producto y del período")
+            .isEqualTo(vendido.ingresoCents())
+            .isEqualTo(resumen.ingresoTotalCents());
+
+        mvc.perform(get("/reportes/ejecutivo"))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("<th scope=\"col\" class=\"numeric\">Costo estimado</th>")))
+            .andExpect(content().string(containsString("<th scope=\"col\" class=\"numeric\">Margen</th>")))
+            .andExpect(content().string(containsString("<td class=\"numeric\">$1.200</td>")))
+            .andExpect(content().string(containsString("<td class=\"numeric\">$800</td>")));
+
+        MvcResult resultado = mvc.perform(get("/reportes/ejecutivo/csv"))
+            .andExpect(status().isOk())
+            .andReturn();
+        String csv = resultado.getResponse().getContentAsString(StandardCharsets.UTF_8);
+
+        assertThat(csv)
+            .as("El CSV incluye los encabezados y la fila con costo estimado y margen")
+            .contains("\"Costo estimado (CLP)\"")
+            .contains("\"Costo estimado (centavos)\"")
+            .contains("\"Margen (CLP)\"")
+            .contains("\"Margen (centavos)\"")
+            .contains("\"REP-MARGEN\";\"kg\";\"2\";\"2000\";\"200000\";"
+                + "\"1200\";\"120000\";\"800\";\"80000\"");
+    }
+
+    /** Recibe un lote con un costo unitario propio para probar la rentabilidad. */
+    private Lot recibirConCosto(Product producto, Location ubicacion, String codigo, String cantidad,
+                                String costo, LocalDate vence) {
+        return inventory.receive(new ReceiveLotCommand(producto.id, ubicacion.id, null, codigo,
+            new BigDecimal(cantidad), new BigDecimal(costo), clock.today(), vence, "APTO",
+            "Recepción de prueba con costo", "pruebas-web"));
     }
 }

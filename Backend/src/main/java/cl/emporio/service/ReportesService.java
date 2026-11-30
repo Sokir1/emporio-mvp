@@ -95,7 +95,8 @@ public class ReportesService {
 
     /**
      * Resumen del período: cantidad de ventas válidas, ingreso total y los productos
-     * más vendidos (por cantidad y, en empate, por ingreso).
+     * más vendidos (por cantidad y, en empate, por ingreso), con su costo estimado
+     * y el margen resultante.
      */
     public ResumenVentas resumenVentas(LocalDate desde, LocalDate hasta) {
         List<Sale> ventas = sales
@@ -109,11 +110,15 @@ public class ReportesService {
         for (Sale venta : ventas) {
             ingresoTotal = ingresoTotal.add(venta.total);
             for (SaleLine linea : lines.findBySaleIdOrderByIdAsc(venta.id)) {
-                Product producto = desproxificar(desproxificar(linea.lot).product);
+                Lot lote = desproxificar(linea.lot);
+                Product producto = desproxificar(lote.product);
                 AcumuladoProducto acumulado = acumulados.computeIfAbsent(producto.id,
                     id -> new AcumuladoProducto(producto));
                 acumulado.cantidad = acumulado.cantidad.add(linea.quantity);
                 acumulado.ingreso = acumulado.ingreso.add(linea.subtotal);
+                // El costo del lote es inmutable en la aplicación (no hay endpoint que lo
+                // cambie), así que se usa el valor original de la línea sin snapshot extra.
+                acumulado.costo = acumulado.costo.add(linea.quantity.multiply(lote.unitCost));
             }
         }
 
@@ -128,8 +133,12 @@ public class ReportesService {
 
         List<ProductoVendido> top = principales.stream()
             .limit(MAX_PRINCIPALES)
-            .map(a -> new ProductoVendido(a.producto.sku, a.producto.name, a.producto.unit,
-                a.cantidad, centavos(a.ingreso)))
+            .map(a -> {
+                long ingresoCents = centavos(a.ingreso);
+                long costoCents = centavos(a.costo);
+                return new ProductoVendido(a.producto.sku, a.producto.name, a.producto.unit,
+                    a.cantidad, ingresoCents, costoCents, ingresoCents - costoCents);
+            })
             .toList();
         return new ResumenVentas(desde, hasta, ventas.size(), centavos(ingresoTotal), top);
     }
@@ -302,14 +311,18 @@ public class ReportesService {
         fila(out, "Ventas registradas", Long.toString(reporte.ventas().cantidadVentas()));
         fila(out, "Ingreso total (CLP)", plano(reporte.ventas().ingresoTotalClp()));
         fila(out, "Ingreso total (centavos CLP)", Long.toString(reporte.ventas().ingresoTotalCents()));
-        fila(out, "Producto", "SKU", "Unidad", "Cantidad vendida", "Ingreso (CLP)", "Ingreso (centavos)");
+        fila(out, "Producto", "SKU", "Unidad", "Cantidad vendida", "Ingreso (CLP)",
+            "Ingreso (centavos)", "Costo estimado (CLP)", "Costo estimado (centavos)",
+            "Margen (CLP)", "Margen (centavos)");
         if (reporte.ventas().principales().isEmpty()) {
             fila(out, "Sin ventas registradas en el período");
         } else {
             for (ProductoVendido producto : reporte.ventas().principales()) {
                 fila(out, producto.nombre(), producto.sku(), producto.unidad(),
                     plano(producto.cantidad()), plano(producto.ingresoClp()),
-                    Long.toString(producto.ingresoCents()));
+                    Long.toString(producto.ingresoCents()), plano(producto.costoClp()),
+                    Long.toString(producto.costoCents()), plano(producto.margenClp()),
+                    Long.toString(producto.margenCents()));
             }
         }
         out.append("\r\n");
@@ -409,6 +422,7 @@ public class ReportesService {
         private final Product producto;
         private BigDecimal cantidad = BigDecimal.ZERO;
         private BigDecimal ingreso = BigDecimal.ZERO;
+        private BigDecimal costo = BigDecimal.ZERO;
 
         private AcumuladoProducto(Product producto) {
             this.producto = producto;
@@ -452,11 +466,25 @@ public class ReportesService {
         }
     }
 
-    /** Producto del ranking de ventas. */
+    /**
+     * Producto del ranking de ventas con su rentabilidad estimada.
+     *
+     * <p>{@code costoCents} es la suma de {@code cantidad × unitCost} del lote original
+     * de cada línea vendida y {@code margenCents} es {@code ingresoCents - costoCents};
+     * por construcción ambos suman el ingreso del producto.</p>
+     */
     public record ProductoVendido(String sku, String nombre, String unidad, BigDecimal cantidad,
-                                  long ingresoCents) {
+                                  long ingresoCents, long costoCents, long margenCents) {
         public BigDecimal ingresoClp() {
             return BigDecimal.valueOf(ingresoCents, 2);
+        }
+
+        public BigDecimal costoClp() {
+            return BigDecimal.valueOf(costoCents, 2);
+        }
+
+        public BigDecimal margenClp() {
+            return BigDecimal.valueOf(margenCents, 2);
         }
     }
 
