@@ -93,12 +93,14 @@ public class ApiInventoryController {
 
     @Operation(summary = "Detalle de un producto con sus lotes")
     @GetMapping("/products/{id}")
-    public ApiDtos.ProductDetail product(@PathVariable Long id) {
+    public ApiDtos.ProductDetail product(@PathVariable Long id, Authentication autenticacion) {
         Product producto = products.findById(id)
             .orElseThrow(() -> new ApiExceptionHandler.RecursoNoEncontradoException("Producto no encontrado."));
         List<Lot> lotes = lots.findByProductIdOrderByIdAsc(id);
+        // El costo unitario es información de compra: solo ADMIN la recibe.
+        boolean admin = esAdmin(autenticacion);
         return new ApiDtos.ProductDetail(resumen(producto, lotes),
-            lotes.stream().map(this::detalle).toList());
+            lotes.stream().map(lote -> detalle(lote, admin)).toList());
     }
 
     @Operation(summary = "Alertas de stock bajo y de vencimiento próximo (14 días)")
@@ -199,9 +201,10 @@ public class ApiInventoryController {
             fisico, disponible, retenido, vencido, estado, ubicaciones, proximoVencimiento);
     }
 
-    private ApiDtos.LotDetail detalle(Lot lote) {
+    private ApiDtos.LotDetail detalle(Lot lote, boolean admin) {
         return new ApiDtos.LotDetail(
-            lote.id, lote.code, lote.quantity, lote.unitCost, lote.receivedOn, lote.expiresOn, lote.quality,
+            lote.id, lote.code, lote.quantity, admin ? lote.unitCost : null, lote.receivedOn, lote.expiresOn,
+            lote.quality,
             lote.location == null ? null : lote.location.id,
             lote.location == null ? null : lote.location.name,
             lote.supplier == null ? null : lote.supplier.id,
@@ -252,5 +255,11 @@ public class ApiInventoryController {
 
     private static String actor(Authentication autenticacion) {
         return autenticacion == null || autenticacion.getName() == null ? "api" : autenticacion.getName();
+    }
+
+    /** El rol ADMIN llega como autoridad {@code ROLE_ADMIN} (ver SecurityConfig#users). */
+    private static boolean esAdmin(Authentication autenticacion) {
+        return autenticacion != null && autenticacion.getAuthorities().stream()
+            .anyMatch(autoridad -> "ROLE_ADMIN".equals(autoridad.getAuthority()));
     }
 }

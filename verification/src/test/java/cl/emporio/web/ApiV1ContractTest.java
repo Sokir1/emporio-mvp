@@ -101,6 +101,29 @@ class ApiV1ContractTest extends WebTestSupport {
     }
 
     @Test
+    @DisplayName("GET /products/{id}: el costo unitario se oculta a VENTAS y se mantiene para ADMIN")
+    void detalleNoExponeCostoAVentas() throws Exception {
+        Product producto = producto("API-004", "Café API", "kg", "1", "1500");
+        Location bodega = ubicacion("Bodega costo");
+        recibir(producto, bodega, "LOTE-API-4", "2", clock.today().plusDays(20));
+
+        mvc.perform(get("/api/v1/products/" + producto.id).with(user("vendedor").roles("VENTAS")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.lots", hasSize(1)))
+            .andExpect(jsonPath("$.lots[0].code").value("LOTE-API-4"))
+            .andExpect(jsonPath("$.lots[0].unitCost").doesNotExist());
+
+        MvcResult respuestaAdmin = mvc.perform(
+                get("/api/v1/products/" + producto.id).with(user("admin").roles("ADMIN")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.lots[0].unitCost").exists())
+            .andReturn();
+        Number costo = JsonPath.read(respuestaAdmin.getResponse().getContentAsString(),
+            "$.lots[0].unitCost");
+        assertThat(new BigDecimal(costo.toString())).isEqualByComparingTo("500");
+    }
+
+    @Test
     @DisplayName("GET /alerts separa stock bajo y vencimientos próximos")
     void alertasDeStockYVencimiento() throws Exception {
         Product producto = producto("API-003", "Queso API", "kg", "10", "5000");
