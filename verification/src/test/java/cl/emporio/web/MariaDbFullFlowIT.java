@@ -9,6 +9,7 @@ import cl.emporio.repository.ProductRepository;
 import cl.emporio.service.BusinessClock;
 import cl.emporio.service.BusinessException;
 import cl.emporio.service.InventoryService;
+import cl.emporio.service.ReportesService;
 import cl.emporio.service.command.CancelSaleCommand;
 import cl.emporio.service.command.LocationCommand;
 import cl.emporio.service.command.ProductCommand;
@@ -113,6 +114,7 @@ class MariaDbFullFlowIT {
 
     @Autowired private InventoryService inventory;
     @Autowired private BusinessClock clock;
+    @Autowired private ReportesService reportes;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private Environment environment;
     @Autowired private ProductRepository products;
@@ -491,6 +493,16 @@ class MariaDbFullFlowIT {
                     fila.get("lote"), decimal(fila.get("cantidad")))
                 .isEqualByComparingTo(decimal(fila.get("cantidad")));
         }
+
+        // La conciliación del reporte usa la consulta agregada compartida con la
+        // API; sobre MariaDB real debe ver los mismos lotes y ningún descuadre.
+        ReportesService.Conciliacion conciliacion = reportes.conciliar();
+        assertThat(conciliacion.consistente())
+            .as("la consulta agregada del reporte no encuentra descuadres en MariaDB")
+            .isTrue();
+        assertThat(conciliacion.lotesRevisados())
+            .as("la conciliación del reporte revisa los mismos lotes que el SQL")
+            .isEqualTo(filas.size());
     }
 
     private void sinCantidadesNegativas() {

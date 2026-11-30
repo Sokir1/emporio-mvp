@@ -106,6 +106,28 @@ public interface LotRepository extends JpaRepository<Lot,Long> {
     BigDecimal valorStock();
 
     /**
+     * Conciliación de stock en <strong>una sola consulta agregada</strong>: una fila
+     * por lote, de id descendente, con las existencias registradas, la suma firmada
+     * de sus movimientos y cuántos movimientos la respaldan. No carga el historial
+     * completo ni entidades con asociaciones EAGER; la comprobación
+     * {@code lots.quantity == sum(movements.quantity)} se resuelve en la base.
+     *
+     * <p>Columnas: {@code [0] loteId}, {@code [1] código}, {@code [2] productoId},
+     * {@code [3] producto}, {@code [4] ubicación}, {@code [5] lots.quantity},
+     * {@code [6] sum(movements.quantity)} (nulo si el lote no tiene movimientos)
+     * y {@code [7] cantidad de movimientos}.</p>
+     */
+    @Query("""
+        select l.id, l.code, l.product.id, l.product.name, l.location.name,
+               l.quantity, sum(m.quantity), count(m)
+        from Lot l
+        left join Movement m on m.lot = l
+        group by l.id, l.code, l.product.id, l.product.name, l.location.name, l.quantity
+        order by l.id desc
+        """)
+    List<Object[]> conciliacionPorLote();
+
+    /**
      * Cantidad de lotes disponibles según la regla FEFO de
      * {@code InventoryService.available}: stock positivo, calidad APTO y sin vencer
      * (un lote que vence hoy todavía cuenta). Es una agregación en SQL, pensada para el
