@@ -12,6 +12,22 @@ public interface SaleRepository extends JpaRepository<Sale,Long> {
     List<Sale> findByCancelledFalseAndCreatedAtGreaterThanEqualOrderByCreatedAtAsc(LocalDateTime desde);
 
     /**
+     * Ventas válidas de un período con el límite superior resuelto en SQL: usa el
+     * índice (cancelled, created_at) y evita traer ventas fuera de rango para
+     * descartarlas en memoria. {@code hastaExclusivo} es el inicio del día
+     * siguiente a {@code hasta}, de modo que el día {@code hasta} queda completo.
+     */
+    @Query("""
+        select s from Sale s
+        where s.cancelled = false
+          and s.createdAt >= :desde
+          and s.createdAt < :hastaExclusivo
+        order by s.createdAt asc
+        """)
+    List<Sale> ventasDelPeriodo(@Param("desde") LocalDateTime desde,
+                                @Param("hastaExclusivo") LocalDateTime hastaExclusivo);
+
+    /**
      * Historial de ventas paginado y filtrado en SQL. La búsqueda mira al
      * responsable, el medio de pago y el número de venta: un texto numérico se
      * interpreta como número de venta exacto y no se combina con coincidencias
