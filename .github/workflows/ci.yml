@@ -43,8 +43,19 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Compilar backend
-        run: ./mvnw -B -ntp -f Backend/pom.xml package
+      # `verify` y no `package`: SpotBugs está atado a la fase verify, así que
+      # con `package` el gate "SpotBugs 0" nunca se ejecutaba en PR/main.
+      - name: Verificar backend con SpotBugs
+        run: ./mvnw -B -ntp -f Backend/pom.xml verify
+
+      - name: Guardar reporte SpotBugs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: spotbugs-java-${{ matrix.java }}
+          path: Backend/target/spotbugsXml.xml
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Verificar dominio y generar cobertura
         run: ./mvnw -B -ntp -f verification/pom.xml verify
