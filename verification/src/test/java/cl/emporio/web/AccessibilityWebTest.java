@@ -2,6 +2,7 @@ package cl.emporio.web;
 
 import cl.emporio.model.AppUser;
 import cl.emporio.model.Location;
+import cl.emporio.model.Lot;
 import cl.emporio.model.Product;
 import cl.emporio.repository.LotRepository;
 import cl.emporio.repository.LocationRepository;
@@ -133,6 +134,8 @@ class AccessibilityWebTest {
     @Autowired private PlatformTransactionManager transactions;
 
     private HttpClient cliente;
+    private Product productoPrueba;
+    private Lot lotePrueba;
 
     @BeforeEach
     void prepararDatos() {
@@ -151,11 +154,12 @@ class AccessibilityWebTest {
         // rendericen con contenido real (bodega necesita un lote y dos ubicaciones).
         Product guardado = inventory.saveProduct(new ProductCommand(null, "ACC-01", "Almendras de prueba",
             "Frutos secos", "kg", new BigDecimal("1"), new BigDecimal("1200"), ""));
+        productoPrueba = guardado;
 
         Location sala = ubicacion("Sala principal", "Junto al mesón");
         ubicacion("Refrigeración", "Cámara de frío");
 
-        inventory.receive(new ReceiveLotCommand(guardado.id, sala.id, null, "ACC-LOTE-1",
+        lotePrueba = inventory.receive(new ReceiveLotCommand(guardado.id, sala.id, null, "ACC-LOTE-1",
             new BigDecimal("10"), new BigDecimal("800"), clock.today(), clock.today().plusDays(20),
             "APTO", "Recepción de prueba de accesibilidad", USUARIO));
 
@@ -219,6 +223,29 @@ class AccessibilityWebTest {
             assertThat(respuesta.body())
                 .as("VENTAS no debe ver el enlace al CSV de inventario en %s", ruta)
                 .doesNotContain("/reportes/inventario.csv");
+        }
+    }
+
+    @Test
+    @DisplayName("El enlace \"Imprimir etiqueta\" aparece para ADMIN y VENTAS en bodega y detalle")
+    void enlaceImprimirEtiquetaVisibleParaRolesAutorizados() throws Exception {
+        iniciarSesion();
+        for (String ruta : List.of("/bodega", "/productos/" + productoPrueba.id)) {
+            HttpResponse<String> respuesta = get(ruta);
+            assertThat(respuesta.statusCode()).as("estado HTTP de %s para ADMIN", ruta).isEqualTo(200);
+            assertThat(respuesta.body()).as("enlace de etiqueta en %s para ADMIN", ruta)
+                .contains("Imprimir etiqueta")
+                .contains("/bodega/lotes/" + lotePrueba.id + "/etiqueta");
+        }
+
+        HttpClient vendedor = nuevoCliente();
+        iniciarSesion(vendedor, USUARIO_VENTAS, CLAVE_VENTAS);
+        for (String ruta : List.of("/bodega", "/productos/" + productoPrueba.id)) {
+            HttpResponse<String> respuesta = get(vendedor, ruta);
+            assertThat(respuesta.statusCode()).as("estado HTTP de %s para VENTAS", ruta).isEqualTo(200);
+            assertThat(respuesta.body()).as("enlace de etiqueta en %s para VENTAS", ruta)
+                .contains("Imprimir etiqueta")
+                .contains("/bodega/lotes/" + lotePrueba.id + "/etiqueta");
         }
     }
 
