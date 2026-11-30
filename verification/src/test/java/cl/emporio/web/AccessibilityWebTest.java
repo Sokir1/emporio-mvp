@@ -79,6 +79,8 @@ class AccessibilityWebTest {
 
     private static final String USUARIO = "accesibilidad-admin";
     private static final String CLAVE = "Clave-Accesibilidad-123";
+    private static final String USUARIO_VENTAS = "accesibilidad-ventas";
+    private static final String CLAVE_VENTAS = "Clave-Ventas-Accesibilidad-123";
 
     /** Páginas clave del sistema: acceso, navegación diaria y administración. */
     private static final List<String> PAGINAS = List.of(
@@ -143,15 +145,8 @@ class AccessibilityWebTest {
             locations.deleteAllInBatch();
             suppliers.deleteAllInBatch();
         });
-        users.findByUsernameIgnoreCase(USUARIO).ifPresent(users::delete);
-        AppUser user = new AppUser();
-        user.username = USUARIO;
-        user.displayName = "Cuenta de accesibilidad";
-        user.role = "ADMIN";
-        user.enabled = true;
-        user.passwordHash = passwords.encode(CLAVE);
-        users.save(user);
-
+        crearUsuario(USUARIO, "Cuenta de accesibilidad", CLAVE, "ADMIN");
+        crearUsuario(USUARIO_VENTAS, "Cuenta de ventas de accesibilidad", CLAVE_VENTAS, "VENTAS");
         // Datos mínimos para que las tablas, los selectores y las filas de detalle se
         // rendericen con contenido real (bodega necesita un lote y dos ubicaciones).
         Product guardado = inventory.saveProduct(new ProductCommand(null, "ACC-01", "Almendras de prueba",
@@ -167,17 +162,15 @@ class AccessibilityWebTest {
         inventory.sell(new SellCommand(sala.id,
             List.of(new SaleLineInput(guardado.id, new BigDecimal("1"))), "EFECTIVO", USUARIO));
 
-        cliente = HttpClient.newBuilder()
-            .cookieHandler(new CookieManager())
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .build();
+        cliente = nuevoCliente();
     }
 
     @AfterEach
     void limpiarCuentaDePrueba() {
-        // La base H2 es compartida por las clases de prueba del mismo JVM: no dejar la
-        // cuenta ADMIN de esta suite para no alterar otras pruebas.
+        // La base H2 es compartida por las clases de prueba del mismo JVM: no dejar las
+        // cuentas de esta suite para no alterar otras pruebas.
         users.findByUsernameIgnoreCase(USUARIO).ifPresent(users::delete);
+        users.findByUsernameIgnoreCase(USUARIO_VENTAS).ifPresent(users::delete);
     }
 
     @Test
@@ -204,6 +197,28 @@ class AccessibilityWebTest {
                 .containsPattern("(?is)<main[^>]*id=\"contenido\"");
             assertThat(html).as("encabezado <h1> en %s", ruta)
                 .containsPattern("(?is)<h1[^>]*>\\s*\\S");
+        }
+    }
+
+    @Test
+    @DisplayName("VENTAS no ve los enlaces de exportación CSV; ADMIN sí los ve")
+    void ventasNoVeEnlacesDeExportacion() throws Exception {
+        iniciarSesion();
+        for (String ruta : List.of("/productos", "/alertas")) {
+            assertThat(get(ruta).body())
+                .as("ADMIN debe ver el enlace al CSV de inventario en %s", ruta)
+                .contains("/reportes/inventario.csv");
+        }
+
+        HttpClient vendedor = nuevoCliente();
+        iniciarSesion(vendedor, USUARIO_VENTAS, CLAVE_VENTAS);
+        for (String ruta : List.of("/productos", "/alertas")) {
+            HttpResponse<String> respuesta = get(vendedor, ruta);
+            assertThat(respuesta.statusCode())
+                .as("estado HTTP de %s con rol VENTAS", ruta).isEqualTo(200);
+            assertThat(respuesta.body())
+                .as("VENTAS no debe ver el enlace al CSV de inventario en %s", ruta)
+                .doesNotContain("/reportes/inventario.csv");
         }
     }
 
@@ -413,12 +428,35 @@ class AccessibilityWebTest {
         return inventory.saveLocation(new LocationCommand(null, nombre, descripcion));
     }
 
+    /** Crea una cuenta con clave conocida para probar el login real de cada rol. */
+    private void crearUsuario(String nombre, String descripcion, String clave, String rol) {
+        users.findByUsernameIgnoreCase(nombre).ifPresent(users::delete);
+        AppUser user = new AppUser();
+        user.username = nombre;
+        user.displayName = descripcion;
+        user.role = rol;
+        user.enabled = true;
+        user.passwordHash = passwords.encode(clave);
+        users.save(user);
+    }
+
+    private HttpClient nuevoCliente() {
+        return HttpClient.newBuilder()
+            .cookieHandler(new CookieManager())
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .build();
+    }
+
     private String base() {
         return "http://127.0.0.1:" + puerto;
     }
 
     private HttpResponse<String> get(String ruta) throws Exception {
-        return enviar(peticion(ruta).header("Accept", "text/html,application/xhtml+xml").GET().build());
+        return get(cliente, ruta);
+    }
+
+    private HttpResponse<String> get(HttpClient cliente, String ruta) throws Exception {
+        return enviar(cliente, peticion(ruta).header("Accept", "text/html,application/xhtml+xml").GET().build());
     }
 
     private HttpResponse<String> getAsset(String ruta) throws Exception {
@@ -431,28 +469,44 @@ class AccessibilityWebTest {
     }
 
     private HttpResponse<String> enviar(HttpRequest peticion) throws Exception {
+        return enviar(cliente, peticion);
+    }
+
+    private HttpResponse<String> enviar(HttpClient cliente, HttpRequest peticion) throws Exception {
         return cliente.send(peticion, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
     }
 
     private HttpResponse<String> post(String ruta, String cuerpo) throws Exception {
+        return post(cliente, ruta, cuerpo);
+    }
+
+    private HttpResponse<String> post(HttpClient cliente, String ruta, String cuerpo) throws Exception {
         HttpRequest peticion = peticion(ruta)
             .header("Accept", "text/html,application/xhtml+xml")
             .header("Content-Type", "application/x-www-form-urlencoded")
             .POST(HttpRequest.BodyPublishers.ofString(cuerpo, StandardCharsets.UTF_8))
             .build();
-        return enviar(peticion);
+        return enviar(cliente, peticion);
     }
 
     private void iniciarSesion() throws Exception {
-        String token = tokenCsrfDe("/login");
-        HttpResponse<String> login = post("/login", "username=" + codificar(USUARIO)
-            + "&password=" + codificar(CLAVE) + "&_csrf=" + codificar(token));
-        assertThat(login.statusCode()).as("login del usuario ADMIN").isEqualTo(302);
+        iniciarSesion(cliente, USUARIO, CLAVE);
+    }
+
+    private void iniciarSesion(HttpClient cliente, String usuario, String clave) throws Exception {
+        String token = tokenCsrfDe(cliente, "/login");
+        HttpResponse<String> login = post(cliente, "/login", "username=" + codificar(usuario)
+            + "&password=" + codificar(clave) + "&_csrf=" + codificar(token));
+        assertThat(login.statusCode()).as("login de %s", usuario).isEqualTo(302);
         assertThat(login.headers().firstValue("Location").orElse("")).endsWith("/");
     }
 
     private String tokenCsrfDe(String ruta) throws Exception {
-        HttpResponse<String> pagina = get(ruta);
+        return tokenCsrfDe(cliente, ruta);
+    }
+
+    private String tokenCsrfDe(HttpClient cliente, String ruta) throws Exception {
+        HttpResponse<String> pagina = get(cliente, ruta);
         Matcher matcher = CSRF.matcher(pagina.body());
         assertThat(matcher.find()).as("token CSRF en %s", ruta).isTrue();
         return matcher.group(1);

@@ -89,9 +89,7 @@ public class MetricasInventario {
     private double contarLotesAptos() {
         try {
             LocalDate hoy = reloj.today();
-            return lotes.findAll().stream()
-                    .filter(lote -> InventoryService.available(lote, hoy))
-                    .count();
+            return lotes.countAptos(hoy);
         } catch (RuntimeException ex) {
             log.warn("No se pudo calcular {}: {}", STOCK_LOTES_APTOS, ex.getMessage());
             return Double.NaN;

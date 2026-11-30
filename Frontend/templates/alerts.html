@@ -1,6 +1,6 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org" th:replace="~{layout :: page(~{::main})}"><main id="contenido">
- <div class="page-heading"><div><span class="eyebrow">ANTICÍPATE A LO QUE VIENE</span><h1>Alertas</h1><p>Revisa la reposición y da prioridad a los lotes que vencen pronto.</p></div><a class="btn secondary" th:href="@{/reportes/inventario.csv}"><span aria-hidden="true">↓</span> Exportar inventario</a></div>
+<html xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security" th:replace="~{layout :: page(~{::main})}"><main id="contenido">
+ <div class="page-heading"><div><span class="eyebrow">ANTICÍPATE A LO QUE VIENE</span><h1>Alertas</h1><p>Revisa la reposición y da prioridad a los lotes que vencen pronto.</p></div><a sec:authorize="hasRole('ADMIN')" class="btn secondary" th:href="@{/reportes/inventario.csv}"><span aria-hidden="true">↓</span> Exportar inventario</a></div>
 
  <section class="card"><div class="card-heading"><h2>Productos por reponer</h2><span class="badge yellow" th:text="${#lists.size(low)+' producto(s)'}"></span></div>
   <div class="table-toolbar"><label class="sr-only" for="filtro-reponer">Filtrar productos por reponer</label><input class="table-filter" id="filtro-reponer" type="search" placeholder="Filtrar esta tabla…" autocomplete="off" data-table-filter="#tabla-reponer"><span class="table-count" data-table-count aria-live="polite"></span></div>
