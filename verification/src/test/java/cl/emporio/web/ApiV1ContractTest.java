@@ -14,6 +14,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -287,6 +289,122 @@ class ApiV1ContractTest extends WebTestSupport {
     }
 
     @Test
+    @DisplayName("Repetir POST /sales con la misma Idempotency-Key devuelve la misma respuesta y no duplica la venta")
+    void reintentoConMismaClaveNoDuplicaVenta() throws Exception {
+        Product producto = producto("API-IDEM-1", "Almendra idempotente", "kg", "0", "1200");
+        Location bodega = ubicacion("Bodega idempotencia");
+        recibir(producto, bodega, "LOTE-IDEM-1", "10", clock.today().plusDays(30));
+        String clave = UUID.randomUUID().toString();
+
+        MvcResult primera = mvc.perform(ventaApi(bodega, producto, "2", "EFECTIVO", clave))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.total").value(2400))
+            .andReturn();
+
+        MvcResult reintento = mvc.perform(ventaApi(bodega, producto, "2", "EFECTIVO", clave))
+            .andExpect(status().isCreated())
+            .andReturn();
+
+        assertThat(reintento.getResponse().getContentAsString())
+            .as("El reintento devuelve el cuerpo guardado de la primera venta")
+            .isEqualTo(primera.getResponse().getContentAsString());
+        assertThat(sales.count()).isEqualTo(1);
+        assertThat(lots.findByProductIdOrderByIdAsc(producto.id).get(0).quantity)
+            .isEqualByComparingTo("8");
+        assertThat(movements.count()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("Idempotency-Key distintas registran dos ventas normales")
+    void clavesDistintasCreanVentasDistintas() throws Exception {
+        Product producto = producto("API-IDEM-2", "Nuez idempotente", "kg", "0", "1000");
+        Location bodega = ubicacion("Bodega claves distintas");
+        recibir(producto, bodega, "LOTE-IDEM-2", "10", clock.today().plusDays(30));
+
+        MvcResult primera = mvc.perform(ventaApi(bodega, producto, "1", "EFECTIVO",
+                UUID.randomUUID().toString()))
+            .andExpect(status().isCreated())
+            .andReturn();
+        MvcResult segunda = mvc.perform(ventaApi(bodega, producto, "1", "TARJETA",
+                UUID.randomUUID().toString()))
+            .andExpect(status().isCreated())
+            .andReturn();
+
+        Number primerId = JsonPath.read(primera.getResponse().getContentAsString(), "$.id");
+        Number segundoId = JsonPath.read(segunda.getResponse().getContentAsString(), "$.id");
+        assertThat(segundoId.longValue()).isNotEqualTo(primerId.longValue());
+        assertThat(sales.count()).isEqualTo(2);
+        assertThat(lots.findByProductIdOrderByIdAsc(producto.id).get(0).quantity)
+            .isEqualByComparingTo("8");
+    }
+
+    @Test
+    @DisplayName("Sin Idempotency-Key cada POST crea una venta nueva (contrato actual)")
+    void sinClaveMantieneElComportamientoActual() throws Exception {
+        Product producto = producto("API-IDEM-3", "Pasas sin clave", "kg", "0", "900");
+        Location bodega = ubicacion("Bodega sin clave");
+        recibir(producto, bodega, "LOTE-IDEM-3", "10", clock.today().plusDays(30));
+
+        MvcResult primera = mvc.perform(ventaApi(bodega, producto, "1", "EFECTIVO", null))
+            .andExpect(status().isCreated())
+            .andReturn();
+        MvcResult segunda = mvc.perform(ventaApi(bodega, producto, "1", "EFECTIVO", null))
+            .andExpect(status().isCreated())
+            .andReturn();
+
+        Number primerId = JsonPath.read(primera.getResponse().getContentAsString(), "$.id");
+        Number segundoId = JsonPath.read(segunda.getResponse().getContentAsString(), "$.id");
+        assertThat(segundoId.longValue()).isNotEqualTo(primerId.longValue());
+        assertThat(sales.count()).isEqualTo(2);
+        assertThat(lots.findByProductIdOrderByIdAsc(producto.id).get(0).quantity)
+            .isEqualByComparingTo("8");
+    }
+
+    @Test
+    @DisplayName("Una venta fallida con Idempotency-Key no se cachea y el reintento puede completarse")
+    void unaVentaFallidaNoQuedaCacheadaBajoLaClave() throws Exception {
+        Product producto = producto("API-IDEM-4", "Almendra reintento", "kg", "0", "1000");
+        Location bodega = ubicacion("Bodega reintento");
+        recibir(producto, bodega, "LOTE-IDEM-4", "1", clock.today().plusDays(30));
+        String clave = UUID.randomUUID().toString();
+
+        mvc.perform(ventaApi(bodega, producto, "2", "EFECTIVO", clave))
+            .andExpect(status().isUnprocessableEntity())
+            .andExpect(jsonPath("$.error").value("regla_negocio"));
+
+        // El reintento con la misma clave vuelve a ejecutar la venta, ahora con stock.
+        recibir(producto, bodega, "LOTE-IDEM-5", "5", clock.today().plusDays(40));
+        mvc.perform(ventaApi(bodega, producto, "2", "EFECTIVO", clave))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.total").value(2000));
+
+        assertThat(sales.count()).isEqualTo(1);
+        // Dos entradas y dos movimientos de venta (FEFO consumió los dos lotes); el
+        // intento fallido no dejó movimientos y el reintento no duplicó la venta.
+        assertThat(movements.count()).isEqualTo(4);
+        BigDecimal existencia = lots.findByProductIdOrderByIdAsc(producto.id).stream()
+            .map(lote -> lote.quantity)
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
+        assertThat(existencia).isEqualByComparingTo("4");
+    }
+
+    @Test
+    @DisplayName("OpenAPI documenta la cabecera Idempotency-Key y el 201 de POST /sales")
+    void openApiDocumentaLaIdempotencia() throws Exception {
+        MvcResult docs = mvc.perform(get("/v3/api-docs").with(user("vendedor").roles("VENTAS")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.paths['/api/v1/sales'].post.responses['201']").exists())
+            .andReturn();
+
+        List<Map<String, Object>> parametros = JsonPath.read(
+            docs.getResponse().getContentAsString(), "$.paths['/api/v1/sales'].post.parameters");
+        assertThat(parametros)
+            .anySatisfy(parametro -> assertThat(parametro)
+                .containsEntry("name", "Idempotency-Key")
+                .containsEntry("in", "header"));
+    }
+
+    @Test
     @DisplayName("GET /reconciliation exige ADMIN y detecta un lote sin respaldo en movimientos")
     void conciliacionDeStock() throws Exception {
         Product producto = producto("API-007", "Almendra auditoría", "kg", "0", "1000");
@@ -362,5 +480,16 @@ class ApiV1ContractTest extends WebTestSupport {
             {"locationId": %d, "paymentMethod": "%s",
              "items": [{"productId": %d, "quantity": %s}]}
             """.formatted(ubicacion.id, pago, producto.id, cantidad);
+    }
+
+    /** POST de venta como VENTAS con CSRF y, si se indica, la cabecera de idempotencia. */
+    private static MockHttpServletRequestBuilder ventaApi(Location ubicacion, Product producto,
+                                                          String cantidad, String pago, String clave) {
+        MockHttpServletRequestBuilder peticion = post("/api/v1/sales")
+            .with(user("vendedor").roles("VENTAS"))
+            .with(csrf())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(ventaJson(ubicacion, producto, cantidad, pago));
+        return clave == null ? peticion : peticion.header("Idempotency-Key", clave);
     }
 }
