@@ -913,6 +913,10 @@ legend { font-weight: 650; font-size: var(--fs-20); padding: 0; }
   border-bottom: 1px solid var(--border);
 }
 .sale-row .field { gap: 6px; }
+/* Búsqueda local del selector: filtra por nombre o SKU sin recargar la página. */
+.sale-product-filter { width: 100%; font-size: 14px; }
+/* Fallback sin JavaScript: envía el formulario como GET y recarga la lista por ubicación. */
+.sale-availability { align-self: flex-start; min-height: 38px; padding: 6px 12px; font-size: 13px; }
 .line-price {
   min-height: 44px;
   display: flex;

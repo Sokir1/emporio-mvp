@@ -55,6 +55,16 @@ public class InventoryQueries {
 
     /** Catálogo completo (reporte CSV y métricas que necesitan todos los productos). */
     public List<StockRow> stock(String search,String category,String status) {
+        return stock(search,category,status,null);
+    }
+
+    /**
+     * Catálogo completo con los totales de stock calculados en la ubicación
+     * indicada. {@code locationId} nulo conserva el comportamiento histórico
+     * (suma de todas las ubicaciones); con valor, un producto que no tiene lotes
+     * vendibles en esa ubicación queda con disponible cero.
+     */
+    public List<StockRow> stock(String search,String category,String status,Long locationId) {
         String q=normalizar(search);
         String cat=texto(category);
         boolean archivados=esArchivado(status);
@@ -64,7 +74,20 @@ public class InventoryQueries {
                 clock.today(),Pageable.unpaged()).getContent();
         List<Product> ordenados=new ArrayList<>(encontrados);
         ordenados.sort(Comparator.comparing(p -> p.name,String.CASE_INSENSITIVE_ORDER));
-        return filasDeStock(ordenados);
+        return filasDeStock(ordenados,locationId);
+    }
+
+    /**
+     * Productos activos con stock vendible en una ubicación concreta, ordenados
+     * por nombre. Es la lista que ofrece el formulario de venta: filtrado por
+     * ubicación y sin productos agotados, para que elegir un producto no termine
+     * en un error de stock al confirmar.
+     */
+    public List<StockRow> vendiblesEn(Long locationId) {
+        if (locationId==null) return List.of();
+        return stock("","","",locationId).stream()
+            .filter(r -> r.available().signum()>0)
+            .toList();
     }
 
     /**
@@ -75,6 +98,14 @@ public class InventoryQueries {
         return productos(page,size,search,category,status,null);
     }
     public Pagina<StockRow> productos(int page,int size,String search,String category,String status,String orden) {
+        return productos(page,size,search,category,status,orden,null);
+    }
+    /**
+     * Productos paginados en la base de datos. {@code locationId} opcional acota
+     * los totales de stock a esa ubicación sin cambiar la forma de la respuesta.
+     */
+    public Pagina<StockRow> productos(int page,int size,String search,String category,String status,String orden,
+            Long locationId) {
         String q=normalizar(search);
         String cat=texto(category);
         boolean archivados=esArchivado(status);
@@ -89,7 +120,7 @@ public class InventoryQueries {
                 : products.buscar(!archivados,cat,q,patron(q),archivados ? "" : estado(status),
                     clock.today(),ultima);
         }
-        return new Pagina<>(filasDeStock(pagina.getContent()),pagina.getNumber()+1,
+        return new Pagina<>(filasDeStock(pagina.getContent(),locationId),pagina.getNumber()+1,
             pagina.getSize(),pagina.getTotalElements(),Math.max(1,pagina.getTotalPages()));
     }
 
@@ -252,11 +283,11 @@ public class InventoryQueries {
 
     // ------------------------------------------------------------------ stock
 
-    private List<StockRow> filasDeStock(List<Product> catalogo) {
+    private List<StockRow> filasDeStock(List<Product> catalogo,Long locationId) {
         if (catalogo.isEmpty()) return List.of();
         List<Long> ids=catalogo.stream().map(p -> p.id).toList();
-        Map<Long,Resumen> resumenes=resumenes(ids);
-        Map<Long,List<String>> ubicaciones=ubicaciones(ids);
+        Map<Long,Resumen> resumenes=resumenes(ids,locationId);
+        Map<Long,List<String>> ubicaciones=ubicaciones(ids,locationId);
         List<StockRow> filas=new ArrayList<>(catalogo.size());
         for (Product p:catalogo) {
             Resumen r=resumenes.getOrDefault(p.id,Resumen.VACIO);
@@ -266,11 +297,11 @@ public class InventoryQueries {
         return filas;
     }
 
-    private Map<Long,Resumen> resumenes(List<Long> ids) {
+    private Map<Long,Resumen> resumenes(List<Long> ids,Long locationId) {
         Map<Long,Resumen> resultado=new HashMap<>();
         for (int desde=0;desde<ids.size();desde+=500) {
             List<Long> trozo=ids.subList(desde,Math.min(desde+500,ids.size()));
-            for (Object[] fila:lots.resumenPorProductos(trozo,clock.today())) {
+            for (Object[] fila:lots.resumenPorProductos(trozo,clock.today(),locationId)) {
                 resultado.put(((Number)fila[0]).longValue(),
                     new Resumen(decimal(fila[1]),decimal(fila[2]),decimal(fila[3]),decimal(fila[4]),fecha(fila[5])));
             }
@@ -278,11 +309,11 @@ public class InventoryQueries {
         return resultado;
     }
 
-    private Map<Long,List<String>> ubicaciones(List<Long> ids) {
+    private Map<Long,List<String>> ubicaciones(List<Long> ids,Long locationId) {
         Map<Long,List<String>> resultado=new HashMap<>();
         for (int desde=0;desde<ids.size();desde+=500) {
             List<Long> trozo=ids.subList(desde,Math.min(desde+500,ids.size()));
-            for (Object[] fila:lots.ubicacionesPorProductos(trozo)) {
+            for (Object[] fila:lots.ubicacionesPorProductos(trozo,locationId)) {
                 resultado.computeIfAbsent(((Number)fila[0]).longValue(),k -> new ArrayList<>()).add((String)fila[1]);
             }
         }

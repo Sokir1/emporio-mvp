@@ -167,9 +167,23 @@ public class EmporioController {
         m.addAttribute("desde",desde); m.addAttribute("hasta",hasta); m.addAttribute("orden",orden);
         return page(m,"Ventas","sales");
     }
-    @GetMapping("/ventas/nueva") String newSale(Model m,HttpSession session) {
-        m.addAttribute("products",queries.stock("","","").stream().filter(r->r.product().active).toList());
+    /**
+     * Formulario de venta. {@code locationId} es opcional: cuando llega, solo se
+     * ofrecen productos con stock vendible en esa ubicación (la consulta
+     * agregada de {@link InventoryQueries#vendiblesEn(Long)}) y el texto de cada
+     * opción muestra el disponible de ese lugar. Sin el parámetro se mantiene el
+     * listado histórico con el total de todas las ubicaciones.
+     */
+    @GetMapping("/ventas/nueva") String newSale(@RequestParam(required=false) Long locationId,Model m,HttpSession session) {
+        Location lugar=locationId==null ? null : locations.findById(locationId).orElseThrow(EmporioController::notFound);
+        List<InventoryQueries.StockRow> productos=lugar==null
+            ? queries.stock("","","").stream().filter(r->r.product().active).toList()
+            : queries.vendiblesEn(lugar.id);
+        m.addAttribute("products",productos);
         m.addAttribute("locations",locations.findAllByOrderByNameAsc());
+        m.addAttribute("locationId",lugar==null ? null : lugar.id);
+        m.addAttribute("locationName",lugar==null ? null : lugar.name);
+        m.addAttribute("availabilitySuffix",lugar==null ? " · Disponible: " : " · Disponible en "+lugar.name+": ");
         String token=UUID.randomUUID().toString(); session.setAttribute("saleToken",token); m.addAttribute("saleToken",token);
         return page(m,"Nueva venta","sale-form");
     }

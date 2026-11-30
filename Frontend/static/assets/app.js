@@ -303,6 +303,11 @@ document.addEventListener('submit', event => {
     event.preventDefault();
     return;
   }
+  // Botones de vista previa (GET) sobre formularios POST: navegan sin validar la venta.
+  if (event.submitter && event.submitter.hasAttribute('formmethod')) {
+    const method = (event.submitter.getAttribute('formmethod') || 'get').toLowerCase();
+    if (method === 'get') return;
+  }
   if (form.dataset.submitting === 'true') {
     event.preventDefault();
     return;
@@ -501,8 +506,14 @@ const saleForm = document.getElementById('sale-form');
 if (saleForm) {
   const rows = document.getElementById('sale-rows');
   const location = saleForm.querySelector('[name=locationId]');
+  const availabilityButton = document.getElementById('check-availability');
+  const firstRow = rows?.querySelector('.sale-row');
+  const firstSelect = firstRow?.querySelector('.sale-product-select');
+  // Catálogo completo que renderizó el servidor: se clona para filtrar sin perder opciones.
+  const productOptions = firstSelect ? [...firstSelect.options].map(option => option.cloneNode(true)) : [];
+  const placeholderOption = productOptions.find(option => !option.value) || null;
+  const catalogOptions = productOptions.filter(option => option.value);
   const realLocations = location ? [...location.options].filter(option => option.value) : [];
-  if (location && !location.value && realLocations.length === 1) location.value = realLocations[0].value;
   let nextRow = 2;
 
   function renumberRow(row, number) {
@@ -528,6 +539,26 @@ if (saleForm) {
     if (quantityError) quantityError.id = `sale-quantity-${number}-error`;
     const remove = row.querySelector('.remove-row');
     if (remove) remove.setAttribute('aria-label', `Quitar el producto ${number}`);
+  }
+
+  /* Reconstruye un selector con las opciones que coinciden con la búsqueda. */
+  function fillProducts(select, query, selectedValue) {
+    if (!select) return;
+    const options = placeholderOption ? [placeholderOption.cloneNode(true)] : [];
+    catalogOptions.forEach(option => {
+      const searchable = `${option.textContent} ${option.dataset.sku || ''}`;
+      if (!query || norm(searchable).includes(query)) options.push(option.cloneNode(true));
+    });
+    select.replaceChildren(...options);
+    select.value = selectedValue && options.some(option => option.value === selectedValue) ? selectedValue : '';
+  }
+
+  function filterRow(row) {
+    const select = row.querySelector('.sale-product-select');
+    if (!select) return;
+    const filter = row.querySelector('.sale-product-filter');
+    fillProducts(select, norm(filter?.value || ''), select.value);
+    update();
   }
 
   function update() {
@@ -567,6 +598,7 @@ if (saleForm) {
   function bind(row) {
     row.querySelector('select')?.addEventListener('change', update);
     row.querySelector('.sale-quantity')?.addEventListener('input', update);
+    row.querySelector('.sale-product-filter')?.addEventListener('input', () => filterRow(row));
     row.querySelector('.remove-row')?.addEventListener('click', () => {
       if (rows.children.length > 1) row.remove();
       update();
@@ -578,7 +610,9 @@ if (saleForm) {
     if (!rows || rows.children.length >= 50 || !rows.firstElementChild) return;
     const row = rows.firstElementChild.cloneNode(true);
     const select = row.querySelector('select');
-    if (select) select.value = '';
+    if (select) fillProducts(select, '', '');
+    const filter = row.querySelector('.sale-product-filter');
+    if (filter) filter.value = '';
     const quantity = row.querySelector('.sale-quantity');
     if (quantity) quantity.value = '1';
     row.querySelectorAll('.field__error').forEach(error => { error.textContent = ''; delete error.dataset.clientError; });
@@ -593,6 +627,13 @@ if (saleForm) {
     select?.focus();
   });
 
+  // Con JavaScript, cambiar el lugar renueva la disponibilidad con el mismo
+  // botón GET; sin JavaScript ese botón queda visible como fallback.
+  if (location && availabilityButton) {
+    location.addEventListener('change', () => {
+      if (location.value) availabilityButton.click();
+    });
+  }
   if (location && !location.value && realLocations.length === 1) location.value = realLocations[0].value;
   update();
 }
