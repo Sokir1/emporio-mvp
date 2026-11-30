@@ -13,15 +13,19 @@ import cl.emporio.service.command.SaleLineInput;
 import cl.emporio.service.command.SellCommand;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -63,16 +67,19 @@ public class ApiInventoryController {
     private final LotRepository lots;
     private final ApiReconciliationService reconciliation;
     private final BusinessClock clock;
+    private final IdempotenciaVentas idempotencia;
 
     public ApiInventoryController(InventoryQueries queries, InventoryService inventory,
                                   ProductRepository products, LotRepository lots,
-                                  ApiReconciliationService reconciliation, BusinessClock clock) {
+                                  ApiReconciliationService reconciliation, BusinessClock clock,
+                                  IdempotenciaVentas idempotencia) {
         this.queries = queries;
         this.inventory = inventory;
         this.products = products;
         this.lots = lots;
         this.reconciliation = reconciliation;
         this.clock = clock;
+        this.idempotencia = idempotencia;
     }
 
     @Operation(summary = "Lista el catálogo con existencias físicas y disponibles")
@@ -127,16 +134,36 @@ public class ApiInventoryController {
             pagina.page(), pagina.size(), pagina.total(), pagina.totalPages());
     }
 
-    @Operation(summary = "Registra una venta y descuenta stock por FEFO")
+    @Operation(summary = "Registra una venta y descuenta stock por FEFO",
+        description = """
+            Acepta la cabecera opcional `Idempotency-Key` (UUID u opaca). Si la clave ya se
+            usó en una venta exitosa del mismo usuario, devuelve la misma respuesta guardada
+            (estado y cuerpo) sin registrar otra venta ni descontar stock de nuevo. Sin la
+            cabecera el comportamiento es el histórico.
+
+            El registro vive en la memoria del proceso (TTL de 24 h y tope de 10.000
+            entradas por defecto): se pierde al reiniciar y no se comparte entre instancias.
+            """)
+    @ApiResponses(@ApiResponse(responseCode = "201",
+        description = "Venta registrada o respuesta idempotente reutilizada"))
     @PostMapping("/sales")
+    // Documenta el 201 en OpenAPI; el estado real lo lleva el ResponseEntity, porque un
+    // reintento reutiliza la respuesta guardada con su mismo estado.
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiDtos.SaleSummary sale(@Valid @RequestBody ApiDtos.SaleRequest peticion, Authentication autenticacion) {
+    public ResponseEntity<ApiDtos.SaleSummary> sale(
+            @Parameter(name = "Idempotency-Key", required = false,
+                description = "Clave opaca para reintentos seguros; se recomienda un UUID.")
+            @RequestHeader(name = "Idempotency-Key", required = false) String claveIdempotencia,
+            @Valid @RequestBody ApiDtos.SaleRequest peticion, Authentication autenticacion) {
         List<SaleLineInput> items = peticion.items().stream()
             .map(item -> new SaleLineInput(item.productId(), item.quantity()))
             .toList();
-        Sale venta = inventory.sell(
-            new SellCommand(peticion.locationId(), items, peticion.paymentMethod(), actor(autenticacion)));
-        return venta(venta);
+        String usuario = actor(autenticacion);
+        return idempotencia.ejecutar(usuario, claveIdempotencia, () -> {
+            Sale venta = inventory.sell(
+                new SellCommand(peticion.locationId(), items, peticion.paymentMethod(), usuario));
+            return ResponseEntity.status(HttpStatus.CREATED).body(venta(venta));
+        });
     }
 
     @Operation(summary = "Historial de movimientos de inventario")

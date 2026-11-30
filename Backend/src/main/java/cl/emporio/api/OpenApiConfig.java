@@ -32,6 +32,12 @@ public class OpenApiConfig {
                 requieren además el token CSRF que entrega `GET /api/v1/csrf`; se reenvía en
                 la cabecera `X-XSRF-TOKEN` o en el parámetro `_csrf`. Los errores usan
                 RFC 7807 (`application/problem+json`).
+
+                Idempotencia: `POST /api/v1/sales` acepta la cabecera opcional
+                `Idempotency-Key`. Repetir la misma clave (para el mismo usuario) devuelve
+                la respuesta original sin registrar otra venta. El registro es en memoria,
+                con TTL de 24 h y un tope de 10.000 entradas por defecto; se pierde al
+                reiniciar la aplicación y no se comparte entre instancias.
                 """)
             .license(new License().name("Uso privado del Emporio")));
     }
