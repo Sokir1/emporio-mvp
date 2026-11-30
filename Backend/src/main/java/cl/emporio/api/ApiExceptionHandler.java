@@ -13,6 +13,8 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -135,6 +137,24 @@ public class ApiExceptionHandler {
                                                            HttpServletRequest request) {
         return respuesta(HttpStatus.METHOD_NOT_ALLOWED, "metodo_no_permitido",
             "Método no permitido", "Esa acción no está permitida en esta dirección.", request);
+    }
+
+    /** El cuerpo llega en un formato que la API no sabe leer (por ejemplo, texto plano). */
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ProblemDetail> tipoDeContenidoNoSoportado(HttpMediaTypeNotSupportedException ex,
+                                                                    HttpServletRequest request) {
+        return respuesta(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "tipo_no_soportado",
+            "Tipo de contenido no soportado",
+            "El cuerpo de la petición debe enviarse como application/json.", request);
+    }
+
+    /** El cliente solo acepta formatos que la API no produce; el error sí viaja como ProblemDetail. */
+    @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
+    public ResponseEntity<ProblemDetail> formatoDeRespuestaNoAceptable(
+            HttpMediaTypeNotAcceptableException ex, HttpServletRequest request) {
+        return respuesta(HttpStatus.NOT_ACCEPTABLE, "tipo_no_aceptable",
+            "Formato de respuesta no aceptable",
+            "La API responde en application/json o application/problem+json.", request);
     }
 
     /**

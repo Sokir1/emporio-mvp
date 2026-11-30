@@ -196,6 +196,39 @@ class ApiV1ContractTest extends WebTestSupport {
     }
 
     @Test
+    @DisplayName("Un formato de cuerpo no soportado devuelve 415 y un Accept imposible 406, en ProblemDetail")
+    void tipoDeContenidoNoSoportadoDevuelve415() throws Exception {
+        Product producto = producto("API-415", "Almendra 415", "kg", "0", "1200");
+        Location bodega = ubicacion("Bodega 415");
+        // Con stock la venta llega a responder 201; ahí es donde el Accept imposible
+        // obliga a Spring a negociar y produce el 406 que el advice convierte en ProblemDetail.
+        recibir(producto, bodega, "LOTE-415", "2", clock.today().plusDays(10));
+
+        mvc.perform(post("/api/v1/sales")
+                .with(user("vendedor").roles("VENTAS"))
+                .with(csrf())
+                .contentType(MediaType.TEXT_PLAIN)
+                .content("cantidad=1"))
+            .andExpect(status().isUnsupportedMediaType())
+            .andExpect(content().contentTypeCompatibleWith(PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(415))
+            .andExpect(jsonPath("$.error").value("tipo_no_soportado"))
+            .andExpect(jsonPath("$.instance").value("/api/v1/sales"));
+
+        mvc.perform(post("/api/v1/sales")
+                .with(user("vendedor").roles("VENTAS"))
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_XML)
+                .content(ventaJson(bodega, producto, "1", "EFECTIVO")))
+            .andExpect(status().isNotAcceptable())
+            .andExpect(content().contentTypeCompatibleWith(PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(406))
+            .andExpect(jsonPath("$.error").value("tipo_no_aceptable"))
+            .andExpect(jsonPath("$.instance").value("/api/v1/sales"));
+    }
+
+    @Test
     @DisplayName("El token CSRF de GET /csrf permite escribir reenviándolo en X-XSRF-TOKEN")
     void csrfPorCabecera() throws Exception {
         Product producto = producto("API-006", "Almendra CSRF", "kg", "0", "1000");
