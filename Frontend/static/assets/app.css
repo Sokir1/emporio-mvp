@@ -1484,3 +1484,155 @@ legend { font-weight: 650; font-size: var(--fs-20); padding: 0; }
   .print-footer { margin-top: 18pt; padding-top: 8pt; border-top: 1px solid #999; font-size: 9pt; color: #444 !important; }
   .page-heading { display: none !important; }
 }
+
+/* --------------------------- 21. Etiqueta de lote ----------------------- */
+/*
+ * Etiqueta imprimible de un lote. La tarjeta simula el papel también en
+ * pantalla (fondo blanco y texto negro a propósito, incluso en modo oscuro);
+ * las reglas de impresión la llevan a una hoja A5 con texto grande y alto
+ * contraste. No usa QR ni recursos externos.
+ */
+.etiqueta-page { display: flex; justify-content: center; }
+.etiqueta-card {
+  width: 100%;
+  max-width: 680px;
+  padding: clamp(20px, 4vw, 40px);
+  color: #111;
+  background: #fff;
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+}
+.etiqueta-marca {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: var(--space-4);
+  border-bottom: 2px solid #111;
+}
+.etiqueta-marca__nombre {
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.etiqueta-marca__sub { font-size: 12px; color: #444; }
+.etiqueta-producto { margin-top: var(--space-5); }
+.etiqueta-eyebrow {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: #555;
+}
+.etiqueta-producto h2 {
+  margin: 4px 0 0;
+  font-size: clamp(1.8rem, 4vw, 2.6rem);
+  line-height: 1.05;
+  color: #111;
+}
+.etiqueta-sku { margin: 6px 0 0; font-size: 14px; color: #444; }
+.etiqueta-codigo {
+  margin-top: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 2px solid #111;
+  border-radius: var(--radius-md);
+}
+.etiqueta-codigo strong {
+  display: block;
+  margin-top: 2px;
+  font-size: clamp(1.4rem, 3vw, 2rem);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+}
+.etiqueta-datos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4) var(--space-5);
+  margin: var(--space-5) 0 0;
+}
+.etiqueta-datos > div { min-width: 0; }
+.etiqueta-datos__ancho { grid-column: 1 / -1; }
+.etiqueta-datos dt {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: #555;
+}
+.etiqueta-datos dd {
+  margin: 2px 0 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.etiqueta-detalle { font-size: 13px !important; font-weight: 400 !important; color: #444; }
+.etiqueta-cantidad { font-size: clamp(1.5rem, 3vw, 2rem) !important; font-weight: 800 !important; }
+.etiqueta-vencido { color: #a11616 !important; }
+.etiqueta-aviso {
+  display: block;
+  margin-top: 2px;
+  font-size: .72em;
+  font-weight: 800;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.etiqueta-pie {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin-top: var(--space-5);
+  padding-top: var(--space-3);
+  border-top: 1px solid #999;
+  font-size: 12px;
+  color: #444;
+}
+.etiqueta-link {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+@media print {
+  /* Hoja propia para la etiqueta; no afecta a los comprobantes ni reportes. */
+  @page etiqueta { size: A5 portrait; margin: 8mm; }
+
+  .etiqueta-page { display: block; page: etiqueta; }
+  .etiqueta-card {
+    width: auto;
+    max-width: none;
+    padding: 0;
+    color: #111 !important;
+    background: #fff !important;
+    border: 2pt solid #111;
+    border-radius: 0;
+    box-shadow: none;
+    page-break-inside: avoid;
+    break-inside: avoid;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .etiqueta-marca { padding: 8pt 10pt 6pt; border-bottom: 2pt solid #111; }
+  .etiqueta-marca__nombre { font-size: 16pt; }
+  .etiqueta-marca__sub { font-size: 9pt; color: #333 !important; }
+  .etiqueta-producto { margin: 10pt 10pt 0; }
+  .etiqueta-eyebrow { font-size: 8pt; color: #333 !important; }
+  .etiqueta-producto h2 { margin-top: 2pt; font-size: 26pt; line-height: 1.02; }
+  .etiqueta-sku { margin-top: 4pt; font-size: 11pt; color: #333 !important; }
+  .etiqueta-codigo { margin: 10pt 10pt 0; padding: 6pt 8pt; border: 2pt solid #111; border-radius: 0; }
+  .etiqueta-codigo strong { font-size: 18pt; }
+  .etiqueta-datos { gap: 10pt 16pt; margin: 12pt 10pt 0; }
+  .etiqueta-datos dt { font-size: 8pt; color: #333 !important; }
+  .etiqueta-datos dd { font-size: 12pt; }
+  .etiqueta-detalle { font-size: 10pt !important; }
+  .etiqueta-cantidad { font-size: 20pt !important; }
+  .etiqueta-pie { margin: 12pt 10pt 8pt; padding-top: 5pt; border-top: 1pt solid #666; font-size: 8pt; color: #333 !important; }
+  /* Los enlaces de "Imprimir etiqueta" de las tablas no se imprimen. */
+  .etiqueta-link { display: none !important; }
+}
