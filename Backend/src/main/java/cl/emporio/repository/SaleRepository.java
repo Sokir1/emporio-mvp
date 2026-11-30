@@ -13,16 +13,18 @@ public interface SaleRepository extends JpaRepository<Sale,Long> {
 
     /**
      * Historial de ventas paginado y filtrado en SQL. La búsqueda mira al
-     * responsable, el medio de pago y el número de venta; el estado separa
-     * registradas de anuladas y el rango de fechas es inclusivo por día
-     * (el controlador convierte {@code hasta} al inicio del día siguiente).
+     * responsable, el medio de pago y el número de venta: un texto numérico se
+     * interpreta como número de venta exacto y no se combina con coincidencias
+     * parciales de responsable o medio de pago. El estado separa registradas de
+     * anuladas y el rango de fechas es inclusivo por día (el controlador
+     * convierte {@code hasta} al inicio del día siguiente).
      * El {@link Pageable} solo recibe los órdenes de la lista blanca.
      */
     @Query("""
         select s from Sale s
         where ((:saleId is not null and s.id = :saleId)
-               or (:q = '' or lower(s.actor) like :patron escape '!'
-                  or lower(s.paymentMethod) like :patron escape '!'))
+               or (:saleId is null and (:q = '' or lower(s.actor) like :patron escape '!'
+                  or lower(s.paymentMethod) like :patron escape '!')))
           and (:status = '' or
                (:status = 'ANULADA' and s.cancelled = true) or
                (:status = 'REGISTRADA' and s.cancelled = false))

@@ -100,8 +100,11 @@ public class InventoryQueries {
 
     /**
      * Ventas paginadas y filtradas en SQL. {@code search} busca por
-     * responsable, medio de pago o número de venta; {@code desde}/{@code hasta}
-     * son fechas inclusivas (se convierten a un rango semiabierto).
+     * responsable, medio de pago o número de venta; un texto compuesto solo de
+     * dígitos se interpreta como número de venta exacto y no aplica la búsqueda
+     * parcial sobre responsable/medio de pago (ver {@code SaleRepository#buscar}).
+     * {@code desde}/{@code hasta} son fechas inclusivas (se convierten a un rango
+     * semiabierto).
      */
     public Pagina<Sale> ventas(int page,int size,String search,String status,String payment,
             LocalDate desde,LocalDate hasta,String orden) {

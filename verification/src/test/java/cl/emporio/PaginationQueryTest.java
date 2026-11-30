@@ -85,6 +85,26 @@ class PaginationQueryTest extends DomainTestSupport {
     }
 
     @Test
+    @DisplayName("Ventas: un texto numérico busca el número exacto y no un actor que lo contiene")
+    void busquedaNumericaDeVentasEsExacta() {
+        LocalDateTime mediodia = clock.today().atTime(12, 0);
+        Sale objetivo = venta("ana", "EFECTIVO", false, mediodia);
+        // Un actor que contiene el número de otra venta no debe aparecer al buscar ese número.
+        Sale parecida = venta("cajera" + objetivo.id, "EFECTIVO", false, mediodia);
+        assertThat(parecida.id).isNotEqualTo(objetivo.id);
+
+        InventoryQueries.Pagina<Sale> porNumero =
+            consultaVentas(1, 20, String.valueOf(objetivo.id), "", "", null, null, null);
+        assertThat(porNumero.total()).isEqualTo(1);
+        assertThat(porNumero.items()).extracting(s -> s.id).containsExactly(objetivo.id);
+
+        // El texto no numérico sigue buscando por responsable y medio de pago.
+        assertThat(consultaVentas(1, 20, "cajera", "", "", null, null, null).total()).isEqualTo(1);
+        // Un número sin venta asociada no encuentra nada, aunque un actor use esos dígitos.
+        assertThat(consultaVentas(1, 20, "999999", "", "", null, null, null).total()).isZero();
+    }
+
+    @Test
     @DisplayName("Movimientos e historial de producto: filtros combinados y última página")
     void movimientosEHistorialDeProducto() {
         LocalDate hoy = clock.today();

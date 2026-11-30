@@ -1,5 +1,6 @@
 package cl.emporio.api;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
@@ -52,6 +53,9 @@ public final class ApiDtos {
         Long id,
         String code,
         BigDecimal quantity,
+        // Costo de compra: el controlador lo deja en null para quien no es ADMIN.
+        // NON_NULL hace que el campo desaparezca de la respuesta en ese caso.
+        @JsonInclude(JsonInclude.Include.NON_NULL)
         BigDecimal unitCost,
         LocalDate receivedOn,
         LocalDate expiresOn,

@@ -32,8 +32,10 @@ jobs:
           java-version: '21'
           cache: maven
 
-      - name: Construir el jar
-        run: ./mvnw -B -ntp -f Backend/pom.xml package
+      # `verify` ejecuta SpotBugs antes de construir el jar que se publica:
+      # un release no debe salir con hallazgos del análisis estático.
+      - name: Verificar y construir el jar
+        run: ./mvnw -B -ntp -f Backend/pom.xml verify
 
       - name: Comprobar el jar
         run: test -f Backend/target/emporio-3.0.0.jar
