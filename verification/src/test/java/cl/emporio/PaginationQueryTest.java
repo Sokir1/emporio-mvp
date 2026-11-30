@@ -190,6 +190,42 @@ class PaginationQueryTest extends DomainTestSupport {
         assertThat(grande.items()).hasSize(7);
     }
 
+    @Test
+    @DisplayName("Sin resultados, una página absurda se sirve como 1 de 1 y vacía en todos los listados")
+    void paginaFueraDeRangoSinResultados() {
+        // Con el catálogo sembrado, una página fuera de rango sigue siendo la
+        // última real con contenido (no se altera el comportamiento actual).
+        InventoryQueries.Pagina<InventoryQueries.StockRow> catalogo =
+            queries.productos(99, 20, "", "", "", null);
+        assertThat(catalogo.page()).isEqualTo(1);
+        assertThat(catalogo.totalPages()).isEqualTo(1);
+        assertThat(catalogo.items()).hasSize(1);
+
+        // La base está limpia: no hay ventas, movimientos ni lotes, y la
+        // búsqueda no coincide con el producto sembrado. Sin resultados la
+        // única página real es la 1, aunque se pida la 99.
+        assertPaginaUnicaVacia(consultaVentas(99, 20, "sin-coincidencias", "", "", null, null, null));
+        assertPaginaUnicaVacia(consultaMovimientos(99, 20, "", "", null, null, null));
+        assertPaginaUnicaVacia(consultaMovimientos(99, 20, "sin-coincidencias", "VENTA", null, null, null));
+        assertPaginaUnicaVacia(queries.historialProducto(99, 20, product.id, "sin-coincidencias", "",
+            null, null, null));
+        assertPaginaUnicaVacia(queries.productos(99, 20, "sin-coincidencias", "", "", null));
+        assertPaginaUnicaVacia(consultaBodega(99, 20, null, "", "", "", null));
+        assertPaginaUnicaVacia(consultaBodega(99, 20, null, "sin-coincidencias", "", "", null));
+    }
+
+    private void assertPaginaUnicaVacia(InventoryQueries.Pagina<?> pagina) {
+        assertThat(pagina.page()).isEqualTo(1);
+        assertThat(pagina.size()).isEqualTo(20);
+        assertThat(pagina.total()).isZero();
+        assertThat(pagina.totalPages()).isEqualTo(1);
+        assertThat(pagina.items()).isEmpty();
+        assertThat(pagina.hayAnterior()).isFalse();
+        assertThat(pagina.haySiguiente()).isFalse();
+        assertThat(pagina.desde()).isZero();
+        assertThat(pagina.hasta()).isZero();
+    }
+
     private InventoryQueries.Pagina<Sale> consultaVentas(int page, int size, String q, String status,
             String payment, LocalDate desde, LocalDate hasta, String orden) {
         return queries.ventas(page, size, q, status, payment, desde, hasta, orden);
