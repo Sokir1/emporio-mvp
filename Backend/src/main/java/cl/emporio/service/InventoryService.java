@@ -190,6 +190,22 @@ public class InventoryService {
         u.role=c.role(); u.passwordHash=passwords.encode(c.password()); return users.save(u);
     }
 
+    /**
+     * Habilita o deshabilita una cuenta. Nadie puede darse de baja a sí mismo y el
+     * sistema no puede quedar sin al menos un administrador activo.
+     */
+    public AppUser toggleUser(Long id,String actor) {
+        AppUser u=users.findById(id).orElseThrow(() -> new BusinessException("Usuario no encontrado."));
+        if (u.enabled && u.username.equalsIgnoreCase(actor))
+            throw new BusinessException("No puedes deshabilitar tu propio usuario.");
+        if (u.enabled && "ADMIN".equals(u.role)) {
+            long administradoresActivos=users.findAllByOrderByDisplayNameAsc().stream()
+                .filter(otro -> otro.enabled && "ADMIN".equals(otro.role)).count();
+            if (administradoresActivos<=1) throw new BusinessException("No puedes deshabilitar al último administrador activo.");
+        }
+        u.enabled=!u.enabled; return u;
+    }
+
     public void changePassword(PasswordChangeCommand c) {
         AppUser u=users.findByUsernameIgnoreCase(c.username()).orElseThrow(() -> new BusinessException("Usuario no encontrado."));
         if (c.currentPassword()==null || !passwords.matches(c.currentPassword(),u.passwordHash))

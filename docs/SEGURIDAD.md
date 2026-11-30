@@ -64,6 +64,7 @@ Emporio Frutos Secos y Quesos. Todo lo que se afirma aquí existe en el código 
 | `ADMIN_PASSWORD` obligatoria en el primer arranque | `Bootstrap.validarCredencialesIniciales()` | La app no arranca con un administrador sin contraseña |
 | El administrador inicial no se recrea ni se sobrescribe | `Bootstrap.run()` (solo actúa si `users.count()==0`) | Reiniciar el servicio no cambia la clave de una cuenta existente |
 | Usuario deshabilitado no puede entrar | `UserDetailsService` (`disabled(!u.enabled)`) | Baja lógica sin borrar historial |
+| Baja de usuario: nadie se da de baja a sí mismo y queda al menos un ADMIN activo | `InventoryService.toggleUser` | Evita dejar el sistema sin administración |
 | La cuenta bloqueada se marca con `accountLocked` | `SecurityConfig.users(...)` | Spring Security lanza `LockedException` antes de revisar la contraseña |
 
 ### 2.2 Sesiones y cookies
@@ -74,6 +75,7 @@ Emporio Frutos Secos y Quesos. Todo lo que se afirma aquí existe en el código 
 | Política `IF_REQUIRED` | `SecurityConfig` | No se crea sesión para recursos públicos |
 | Máximo 1 sesión por usuario | `SecurityConfig` (`maximumSessions(1)`) | Un segundo ingreso invalida el anterior; evita sesiones olvidadas |
 | `SessionRegistry` + `HttpSessionEventPublisher` | `SecurityConfig` | Permite expirar sesiones concurrentes correctamente |
+| Baja de usuario con sesión viva | `EmporioController` + `SesionesUsuario.expirar` | Al deshabilitar una cuenta su sesión abierta se marca vencida en el acto; no sobrevive hasta el timeout |
 | Logout invalida sesión y borra cookies | `SecurityConfig` | `JSESSIONID` y `XSRF-TOKEN` no quedan en el navegador |
 | Cookie `HttpOnly` y `SameSite=Lax` | `application.properties` (valores operativos) | El JavaScript no puede leer `JSESSIONID`; se evita el envío cross-site |
 | Timeout de sesión de 30 minutos | `application.properties` | Reduce la ventana de una sesión olvidada |
@@ -282,6 +284,9 @@ logger hereda el nivel raíz).
 - Cada persona cambia la suya desde **Mi cuenta** (`/mi-cuenta/clave`).
 - Quien administra crea las cuentas desde `/usuarios`; la contraseña se define al
   crear y debe tener entre 10 y 72 bytes.
+- Desde `/usuarios` también se da de baja y se reactiva una cuenta. La baja exige
+  que no sea la propia cuenta ni el último `ADMIN` activo, y cierra en el acto la
+  sesión abierta de esa persona; la reactivación vuelve a habilitar el login.
 
 ### Credenciales de infraestructura
 

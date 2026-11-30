@@ -119,4 +119,50 @@ class UserRulesTest extends DomainTestSupport {
         assertThat(passwords.matches(CLAVE_INICIAL, actualizado.passwordHash)).isFalse();
         assertThat(passwords.matches("Nueva-Clave-456", actualizado.passwordHash)).isTrue();
     }
+
+    @Test
+    @DisplayName("Nadie puede deshabilitar su propio usuario")
+    void noSePuedeDeshabilitarElPropioUsuario() {
+        AppUser propio = inventory.createUser(usuario("vendedor.propio", CLAVE_INICIAL));
+
+        assertThatThrownBy(() -> inventory.toggleUser(propio.id, "VENDEDOR.PROPIO"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("propio usuario");
+        assertThat(users.findById(propio.id).orElseThrow().enabled).isTrue();
+    }
+
+    @Test
+    @DisplayName("Con dos administradores activos se puede dar de baja a uno")
+    void conDosAdministradoresSePuedeDarDeBajaAUno() {
+        AppUser segundo = inventory.createUser(usuario("admin.segundo", "Clave-Admin-456", "ADMIN"));
+
+        inventory.toggleUser(segundo.id, "admin");
+
+        assertThat(users.findById(segundo.id).orElseThrow().enabled).isFalse();
+    }
+
+    @Test
+    @DisplayName("No se puede dar de baja al último administrador activo")
+    void noSePuedeDarDeBajaAlUltimoAdministradorActivo() {
+        AppUser bootstrap = users.findByUsernameIgnoreCase("admin").orElseThrow();
+        // La tabla de usuarios se comparte entre clases de prueba: deja solo al admin
+        // de bootstrap activo para que el que quede sea de verdad el último.
+        for (AppUser otro : users.findAllByOrderByDisplayNameAsc()) {
+            if (!otro.id.equals(bootstrap.id) && otro.enabled && "ADMIN".equals(otro.role)) {
+                otro.enabled = false;
+                users.save(otro);
+            }
+        }
+        AppUser segundo = inventory.createUser(usuario("admin.segundo", "Clave-Admin-456", "ADMIN"));
+
+        // Con dos administradores activos la baja del de bootstrap es válida; recién
+        // entonces el que queda es el último y su baja debe rechazarse.
+        inventory.toggleUser(bootstrap.id, "admin.segundo");
+        assertThat(users.findById(bootstrap.id).orElseThrow().enabled).isFalse();
+
+        assertThatThrownBy(() -> inventory.toggleUser(segundo.id, "admin"))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("último administrador activo");
+        assertThat(users.findById(segundo.id).orElseThrow().enabled).isTrue();
+    }
 }

@@ -116,6 +116,7 @@ class AutorizacionTest extends WebTestSupport {
         ruta("POST", "/proveedores", Rol.ADMIN),
         ruta("GET", "/usuarios", Rol.ADMIN),
         ruta("POST", "/usuarios", Rol.ADMIN),
+        ruta("POST", "/usuarios/{id}/estado", Rol.ADMIN),
         ruta("GET", "/reportes/inventario.csv", Rol.ADMIN),
         // Reporte ejecutivo (pantalla y CSV): el prefijo /reportes/** ya lo reserva a ADMIN.
         ruta("GET", "/reportes/ejecutivo", Rol.ADMIN),

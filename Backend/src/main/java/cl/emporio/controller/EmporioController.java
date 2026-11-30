@@ -2,6 +2,7 @@ package cl.emporio.controller;
 
 import cl.emporio.model.*;
 import cl.emporio.repository.*;
+import cl.emporio.security.SesionesUsuario;
 import cl.emporio.service.*;
 import cl.emporio.service.command.*;
 import jakarta.servlet.http.HttpSession;
@@ -33,13 +34,14 @@ public class EmporioController {
     private final SaleLineRepository lines;
     private final MovementRepository movements;
     private final UserRepository users;
+    private final SesionesUsuario sesiones;
     private final BusinessClock clock;
     public EmporioController(InventoryService inventory,InventoryQueries queries,ProductRepository products,
         LotRepository lots,LocationRepository locations,SupplierRepository suppliers,SaleRepository sales,
-        SaleLineRepository lines,MovementRepository movements,UserRepository users,BusinessClock clock) {
+        SaleLineRepository lines,MovementRepository movements,UserRepository users,SesionesUsuario sesiones,BusinessClock clock) {
         this.inventory=inventory; this.queries=queries; this.products=products; this.lots=lots;
         this.locations=locations; this.suppliers=suppliers; this.sales=sales; this.lines=lines;
-        this.movements=movements; this.users=users; this.clock=clock;
+        this.movements=movements; this.users=users; this.sesiones=sesiones; this.clock=clock;
     }
     @GetMapping("/login") String login() { return "login"; }
     @GetMapping("/mi-cuenta") String account(Model m) { return page(m,"Mi cuenta","account"); }
@@ -234,6 +236,12 @@ public class EmporioController {
     @PostMapping("/usuarios") String createUser(@Valid @ModelAttribute("form") Forms.UserForm f,BindingResult r,Model m,RedirectAttributes flash) {
         if (r.hasErrors()) return catalog(m,"users","Equipo",users.findAllByOrderByDisplayNameAsc(),null);
         inventory.createUser(FormCommands.user(f)); flash.addFlashAttribute("success","Usuario creado."); return "redirect:/usuarios";
+    }
+    @PostMapping("/usuarios/{id}/estado") String toggleUser(@PathVariable Long id,Authentication a,RedirectAttributes f) {
+        AppUser u=inventory.toggleUser(id,a.getName());
+        if (!u.enabled) sesiones.expirar(u.username);
+        f.addFlashAttribute("success",u.enabled ? "Usuario reactivado." : "Usuario dado de baja. Su sesión abierta se cerró en el acto.");
+        return "redirect:/usuarios";
     }
     private String catalog(Model m,String type,String title,Object rows,Long id) {
         m.addAttribute("type",type); m.addAttribute("rows",rows); m.addAttribute("editId",id); return page(m,title,"catalog");
