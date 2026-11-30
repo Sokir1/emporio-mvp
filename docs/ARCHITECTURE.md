@@ -178,6 +178,7 @@ sequenceDiagram
 ```
 
 Antes de tocar stock, el controlador valida el token de formulario de la sesión; el servicio valida el medio de pago, que haya entre 1 y 50 líneas, que las cantidades sean positivas y que la ubicación exista. Los productos repetidos se agrupan en un `TreeMap`, de modo que se bloquean una sola vez y en orden de id. Si falta stock de cualquier producto, la excepción revierte la venta, las líneas, los movimientos y todos los descuentos anteriores.
+El formulario de venta pide `GET /ventas/nueva?locationId=…` cuando hay un lugar elegido: `EmporioController` delega en `InventoryQueries.vendiblesEn`, que reutiliza la consulta agregada `LotRepository.resumenPorProductos` con el filtro de ubicación (la misma regla de disponibilidad de `InventoryService.available`) y descarta los productos sin stock vendible allí. Sin el parámetro se conserva el listado histórico con la suma de todas las ubicaciones; con JavaScript el cambio de lugar reenvía el formulario como GET y sin JavaScript el botón «Ver disponibilidad» hace lo mismo.
 El total se calcula una vez por producto: `cantidad × precio`, redondeado a peso con `HALF_UP`. Al repartir entre lotes, cada tramo usa `DOWN` y el último recibe el residuo, para que la suma de subtotales sea exactamente el total. Una venta con una sola línea por lote no pierde pesos por redondeo.
 
 ### 4.2 Recepción de un lote
@@ -274,7 +275,7 @@ sequenceDiagram
     A-->>C: 201 con el resumen de la venta
 ```
 
-La API no reimplementa las reglas: convierte el JSON a `SaleLineInput`/`SellCommand` y delega en `InventoryService`, y lee con `InventoryQueries`. `ApiExceptionHandler` traduce los errores de dominio a RFC 7807 (`application/problem+json`) con 400 de validación, 404, 409, 422 y 403; un cliente sin sesión recibe 401 JSON en lugar de una redirección al login (`ApiAuthenticationEntryPoint`). El contrato se publica con springdoc en `/v3/api-docs` y Swagger UI en `/swagger-ui.html`, ambas con sesión y CSP propia para los estilos de Swagger.
+La API no reimplementa las reglas: convierte el JSON a `SaleLineInput`/`SellCommand` y delega en `InventoryService`, y lee con `InventoryQueries`. `GET /api/v1/products` acepta el parámetro opcional `locationId`: los totales de cada fila se calculan solo con esa ubicación y la forma del contrato no cambia cuando el parámetro está ausente. `ApiExceptionHandler` traduce los errores de dominio a RFC 7807 (`application/problem+json`) con 400 de validación, 404, 409, 422 y 403; un cliente sin sesión recibe 401 JSON en lugar de una redirección al login (`ApiAuthenticationEntryPoint`). El contrato se publica con springdoc en `/v3/api-docs` y Swagger UI en `/swagger-ui.html`, ambas con sesión y CSP propia para los estilos de Swagger.
 
 ### 4.6 Reporte ejecutivo y observabilidad
 
