@@ -436,6 +436,46 @@ class ApiV1ContractTest extends WebTestSupport {
     }
 
     @Test
+    @DisplayName("GET /products?locationId acota los totales de stock a la ubicación sin cambiar el contrato")
+    void productosFiltradosPorUbicacion() throws Exception {
+        Product soloA = producto("API-LOC-A", "Almendra solo A API", "kg", "1", "1000");
+        Product soloB = producto("API-LOC-B", "Nuez solo B API", "kg", "1", "2000");
+        Product ambas = producto("API-LOC-AB", "Ciruela ambas API", "kg", "1", "3000");
+        Location sala = ubicacion("Sala API A");
+        Location resguardo = ubicacion("Resguardo API B");
+        recibir(soloA, sala, "API-LA", "5", clock.today().plusDays(20));
+        recibir(soloB, resguardo, "API-LB", "7", clock.today().plusDays(20));
+        recibir(ambas, sala, "API-LABA", "2", clock.today().plusDays(20));
+        recibir(ambas, resguardo, "API-LABB", "3", clock.today().plusDays(20));
+
+        // Orden por nombre: Almendra (solo A), Ciruela (A+B), Nuez (solo B).
+        mvc.perform(get("/api/v1/products").param("locationId", resguardo.id.toString())
+                .with(user("vendedor").roles("VENTAS")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.total").value(3))
+            .andExpect(jsonPath("$.items[0].availableStock").value(0.0))
+            .andExpect(jsonPath("$.items[0].status").value("AGOTADO"))
+            .andExpect(jsonPath("$.items[0].locations").value(""))
+            .andExpect(jsonPath("$.items[1].availableStock").value(3.0))
+            .andExpect(jsonPath("$.items[1].physicalStock").value(3.0))
+            .andExpect(jsonPath("$.items[1].locations").value("Resguardo API B"))
+            .andExpect(jsonPath("$.items[2].availableStock").value(7.0))
+            .andExpect(jsonPath("$.items[2].locations").value("Resguardo API B"));
+
+        // Sin el parámetro el contrato histórico sigue mostrando la suma de ubicaciones.
+        mvc.perform(get("/api/v1/products").with(user("vendedor").roles("VENTAS")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.total").value(3))
+            .andExpect(jsonPath("$.items[1].availableStock").value(5.0))
+            .andExpect(jsonPath("$.items[1].locations").value("Resguardo API B · Sala API A"));
+
+        mvc.perform(get("/api/v1/products").param("locationId", "999999").with(user("vendedor").roles("VENTAS")))
+            .andExpect(status().isNotFound())
+            .andExpect(content().contentTypeCompatibleWith(PROBLEM_JSON))
+            .andExpect(jsonPath("$.detail").value("Ubicación no encontrada."));
+    }
+
+    @Test
     @DisplayName("OpenAPI 3 está en /v3/api-docs con metadatos y Swagger UI en /swagger-ui.html")
     void documentacionOpenApi() throws Exception {
         mvc.perform(get("/v3/api-docs").with(user("vendedor").roles("VENTAS")))

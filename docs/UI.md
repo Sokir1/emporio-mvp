@@ -472,7 +472,7 @@ semánticas.
 | `product-detail.html` | Tablas con caption/scope; vacíos con acción; badge `apto`/`retenido`; confirmación de archivado; `aria-labelledby` en la sección de error. |
 | `product-form.html` | Un `.field` por control; hint + error + `aria-describedby` + `aria-invalid`; `required` en categoría/unidad; asterisco accesible; errores de servidor visibles. |
 | `receipt-form.html` | Igual patrón de campos y errores; hints para producto, cantidad, vencimiento y calidad; select de producto con hint de productos activos. |
-| `sale-form.html` | Campos de ubicación/pago con errores; fila de venta con errores por campo y reenumeración accesible al clonar; total con `aria-live`; aviso si falta catálogo; `data-validate`. |
+| `sale-form.html` | Campos de ubicación/pago con errores; fila de venta con errores por campo y reenumeración accesible al clonar; filtro local por nombre/SKU (`aria-label`); total con `aria-live`; aviso si falta catálogo; `data-validate`; botón GET «Ver disponibilidad» como fallback sin JavaScript para filtrar por ubicación. |
 | `sale-detail.html` | Encabezado y pie `.print-only`; botón de impresión; caption/scope; previsualización del comprobante; confirmación de anulación con `<dialog>`; campo de motivo con hint/error. |
 | `sales.html` | Encabezado de tarjeta; filtro de cliente con conteo live; vacío con acción para registrar la primera venta; `aria-label` por fila. |
 | `warehouse.html` | Encabezado de tarjeta; filtro de cliente; vacío con acciones; badge `apto`/`retenido`; confirmación condicional al retener un lote; `aria-label` y `aria-expanded` en «Gestionar»; `data-detail-row` para que el filtro no abra herramientas ocultas. |

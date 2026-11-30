@@ -4,6 +4,7 @@ import cl.emporio.model.Lot;
 import cl.emporio.model.Movement;
 import cl.emporio.model.Product;
 import cl.emporio.model.Sale;
+import cl.emporio.repository.LocationRepository;
 import cl.emporio.repository.LotRepository;
 import cl.emporio.repository.ProductRepository;
 import cl.emporio.service.BusinessClock;
@@ -65,33 +66,47 @@ public class ApiInventoryController {
     private final InventoryService inventory;
     private final ProductRepository products;
     private final LotRepository lots;
+    private final LocationRepository locations;
     private final ApiReconciliationService reconciliation;
     private final BusinessClock clock;
     private final IdempotenciaVentas idempotencia;
 
     public ApiInventoryController(InventoryQueries queries, InventoryService inventory,
                                   ProductRepository products, LotRepository lots,
+                                  LocationRepository locations,
                                   ApiReconciliationService reconciliation, BusinessClock clock,
                                   IdempotenciaVentas idempotencia) {
         this.queries = queries;
         this.inventory = inventory;
         this.products = products;
         this.lots = lots;
+        this.locations = locations;
         this.reconciliation = reconciliation;
         this.clock = clock;
         this.idempotencia = idempotencia;
     }
 
-    @Operation(summary = "Lista el catálogo con existencias físicas y disponibles")
+    @Operation(summary = "Lista el catálogo con existencias físicas y disponibles",
+        description = """
+            El parámetro opcional `locationId` acota los totales de stock a esa ubicación
+            (físico, disponible, retenido, vencido, estado, ubicaciones y próximo
+            vencimiento). Sin el parámetro la respuesta conserva el contrato histórico con
+            los totales de todas las ubicaciones. Una ubicación inexistente devuelve 404.
+            """)
     @GetMapping("/products")
     public ApiDtos.ProductPage products(
         @RequestParam(defaultValue = "1") int page,
         @RequestParam(defaultValue = "20") int size,
         @RequestParam(defaultValue = "") String search,
         @RequestParam(defaultValue = "") String category,
-        @RequestParam(defaultValue = "") String status) {
+        @RequestParam(defaultValue = "") String status,
+        @Parameter(description = "Si se indica, los totales de stock se calculan solo con esa ubicación.")
+        @RequestParam(required = false) Long locationId) {
+        if (locationId != null && !locations.existsById(locationId)) {
+            throw new ApiExceptionHandler.RecursoNoEncontradoException("Ubicación no encontrada.");
+        }
         InventoryQueries.Pagina<InventoryQueries.StockRow> pagina =
-            queries.productos(page, size, search, category, status);
+            queries.productos(page, size, search, category, status, null, locationId);
         List<ApiDtos.ProductSummary> items = pagina.items().stream()
             .map(ApiInventoryController::resumen)
             .toList();

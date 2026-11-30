@@ -74,6 +74,13 @@ public interface LotRepository extends JpaRepository<Lot,Long> {
      * Totales de stock por producto en una sola consulta agregada. Reemplaza
      * el recorrido en memoria de todos los lotes para calcular físico,
      * disponible, retenido, vencido y próximo vencimiento.
+     *
+     * <p>{@code locationId} es opcional: si llega, todas las columnas se
+     * calculan solo con los lotes de esa ubicación. Así la pantalla de venta
+     * ofrece exactamente lo que se puede vender desde el lugar elegido, con la
+     * misma regla de disponibilidad de {@code InventoryService.available}
+     * (cantidad positiva, calidad APTO y sin vencer). Un producto sin lotes en
+     * la ubicación no devuelve fila y el servicio lo trata como disponible cero.</p>
      */
     @Query("""
         select l.product.id,
@@ -88,18 +95,26 @@ public interface LotRepository extends JpaRepository<Lot,Long> {
                     and (l.expiresOn is null or l.expiresOn >= :today) then l.expiresOn else null end)
         from Lot l
         where l.product.id in :ids
+          and (:locationId is null or l.location.id = :locationId)
         group by l.product.id
         """)
-    List<Object[]> resumenPorProductos(@Param("ids") Collection<Long> ids, @Param("today") LocalDate today);
+    List<Object[]> resumenPorProductos(@Param("ids") Collection<Long> ids, @Param("today") LocalDate today,
+                                      @Param("locationId") Long locationId);
 
-    /** Ubicaciones con existencias por producto, para armar el texto de la tabla. */
+    /**
+     * Ubicaciones con existencias por producto, para armar el texto de la tabla.
+     * Con {@code locationId} solo se devuelve esa ubicación, coherente con los
+     * totales filtrados de {@link #resumenPorProductos}.
+     */
     @Query("""
         select distinct l.product.id, l.location.name
         from Lot l
         where l.product.id in :ids and l.quantity > 0
+          and (:locationId is null or l.location.id = :locationId)
         order by l.location.name asc
         """)
-    List<Object[]> ubicacionesPorProductos(@Param("ids") Collection<Long> ids);
+    List<Object[]> ubicacionesPorProductos(@Param("ids") Collection<Long> ids,
+                                           @Param("locationId") Long locationId);
 
     /** Valor del inventario físico; antes se calculaba recorriendo todos los lotes. */
     @Query("select coalesce(sum(l.quantity * l.unitCost), 0) from Lot l where l.quantity > 0")
