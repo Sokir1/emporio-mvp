@@ -13,6 +13,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import java.math.BigDecimal;
@@ -112,6 +113,24 @@ public class EmporioController {
         m.addAttribute("q",q); m.addAttribute("quality",quality); m.addAttribute("expiry",expiry);
         m.addAttribute("orden",orden);
         return page(m,"Bodega","warehouse");
+    }
+    /**
+     * Etiqueta imprimible de un lote (sin QR ni hardware). El rol es AUTENTICADO: la
+     * ven ADMIN y VENTAS porque solo repite datos que ambos ya consultan en
+     * {@code /bodega} y en el detalle del producto, y no habilita escrituras. Por eso
+     * no necesita una regla nueva en {@code SecurityConfig}; {@code AutorizacionTest}
+     * declara la ruta con ese rol.
+     *
+     * <p>{@code open-in-view=false}: los datos del lote se resuelven dentro de esta
+     * transacción y se copian a {@link EtiquetaLote}, para que la plantilla no toque
+     * asociaciones lazy después de que el método retorne.</p>
+     */
+    @Transactional(readOnly=true)
+    @GetMapping("/bodega/lotes/{id}/etiqueta")
+    public String lotLabel(@PathVariable Long id,Model m) {
+        Lot l=lots.findById(id).orElseThrow(EmporioController::notFound);
+        m.addAttribute("etiqueta",EtiquetaLote.de(l,clock.today()));
+        return page(m,"Etiqueta de lote","etiqueta-lote");
     }
     @PostMapping("/bodega/trasladar") String transfer(@RequestParam Long lotId,@RequestParam Long destinationId,@RequestParam BigDecimal quantity,@RequestParam String reason,Authentication a,RedirectAttributes f) {
         inventory.transfer(new TransferCommand(lotId,destinationId,quantity,reason,a.getName())); f.addFlashAttribute("success","Traslado registrado."); return "redirect:/bodega";
@@ -222,4 +241,19 @@ public class EmporioController {
     private static int cantidad(Integer size) { return size==null || size<1 ? 20 : Math.min(100,size); }
     private static String page(Model m,String title,String view) { m.addAttribute("title",title); return view; }
     private static ResponseStatusException notFound() { return new ResponseStatusException(HttpStatus.NOT_FOUND); }
+
+    /**
+     * Datos planos de la etiqueta, resueltos dentro de la transacción del controlador.
+     * La vista recibe strings, fechas y cantidades simples: nunca entidades con
+     * asociaciones lazy (la aplicación usa {@code spring.jpa.open-in-view=false}).
+     */
+    public record EtiquetaLote(Long id,String producto,String sku,String codigo,LocalDate recepcion,
+        LocalDate vencimiento,boolean vencido,String ubicacion,String ubicacionDetalle,
+        BigDecimal cantidad,String unidad,String calidad,String proveedor) {
+        static EtiquetaLote de(Lot lote,LocalDate hoy) {
+            return new EtiquetaLote(lote.id,lote.product.name,lote.product.sku,lote.code,lote.receivedOn,
+                lote.expiresOn,lote.isExpired(hoy),lote.location.name,lote.location.description,
+                lote.quantity,lote.product.unit,lote.quality,lote.supplier==null ? null : lote.supplier.name);
+        }
+    }
 }

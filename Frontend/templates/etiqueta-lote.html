@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security" th:replace="~{layout :: page(~{::main})}"><main id="contenido">
+ <div class="page-heading"><div><a class="text-link" th:href="@{/bodega}">← Bodega</a><h1>Etiqueta de lote</h1><p>Vista imprimible con producto, código, ubicación, fechas y cantidad. Sin QR ni equipos especiales.</p></div><div class="actions no-print"><button class="btn primary" type="button" data-print>Imprimir etiqueta</button></div></div>
+ <section class="etiqueta-page" aria-labelledby="etiqueta-titulo">
+  <article class="etiqueta-card">
+   <header class="etiqueta-marca">
+    <span class="etiqueta-marca__nombre">Emporio</span>
+    <span class="etiqueta-marca__sub">Comercializadora Ángel · Ovalle, Chile</span>
+   </header>
+   <div class="etiqueta-producto">
+    <p class="etiqueta-eyebrow">Producto</p>
+    <h2 id="etiqueta-titulo" th:text="${etiqueta.producto}">Producto de ejemplo</h2>
+    <p class="etiqueta-sku" th:if="${!#strings.isEmpty(etiqueta.sku)}" th:text="${'SKU ' + etiqueta.sku}">SKU de ejemplo</p>
+   </div>
+   <div class="etiqueta-codigo">
+    <p class="etiqueta-eyebrow">Código de lote</p>
+    <strong th:text="${etiqueta.codigo}">LOTE-000</strong>
+   </div>
+   <dl class="etiqueta-datos">
+    <div><dt>Fecha de recepción</dt><dd><time th:datetime="${etiqueta.recepcion}" th:text="${format.date(etiqueta.recepcion)}">01 ene 2026</time></dd></div>
+    <div><dt>Vencimiento</dt><dd th:classappend="${etiqueta.vencido} ? 'etiqueta-vencido'"><time th:datetime="${etiqueta.vencimiento}" th:text="${format.date(etiqueta.vencimiento)}">01 ene 2027</time><span class="etiqueta-aviso" th:if="${etiqueta.vencido}">Vencido · no vender</span></dd></div>
+    <div class="etiqueta-datos__ancho"><dt>Ubicación</dt><dd class="etiqueta-ubicacion" th:text="${etiqueta.ubicacion}">Sala principal</dd><dd class="etiqueta-detalle" th:if="${!#strings.isEmpty(etiqueta.ubicacionDetalle)}" th:text="${etiqueta.ubicacionDetalle}">Detalle de la ubicación</dd></div>
+    <div><dt>Cantidad</dt><dd class="etiqueta-cantidad" th:text="${format.qty(etiqueta.cantidad) + ' ' + etiqueta.unidad}">10 kg</dd></div>
+    <div><dt>Calidad</dt><dd th:text="${etiqueta.calidad == 'APTO' ? 'Apto para venta' : 'Retenido'}">Apto para venta</dd></div>
+   </dl>
+   <footer class="etiqueta-pie">
+    <span th:text="${etiqueta.proveedor != null and !#strings.isEmpty(etiqueta.proveedor) ? 'Proveedor: ' + etiqueta.proveedor : 'Sin proveedor registrado'}">Proveedor</span>
+    <span th:text="${'Lote #' + etiqueta.id}">Lote #0</span>
+   </footer>
+  </article>
+ </section>
+</main></html>
