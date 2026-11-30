@@ -8,6 +8,7 @@ import cl.emporio.repository.LotRepository;
 import cl.emporio.repository.ProductRepository;
 import cl.emporio.service.BusinessClock;
 import cl.emporio.service.InventoryService;
+import cl.emporio.service.ReportesService;
 import cl.emporio.service.command.LocationCommand;
 import cl.emporio.service.command.ProductCommand;
 import cl.emporio.service.command.ReceiveLotCommand;
@@ -63,6 +64,7 @@ class MariaDbSmokeIT {
     }
 
     @Autowired private InventoryService inventory;
+    @Autowired private ReportesService reportes;
     @Autowired private BusinessClock clock;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private ProductRepository products;
@@ -111,5 +113,17 @@ class MariaDbSmokeIT {
         assertThat(jdbc.queryForObject(
             "select count(*) from movements where sale_id = ? and kind = 'VENTA'",
             Integer.class, venta.id)).isEqualTo(1);
+
+        // El resumen del reporte usa el mismo mapeo contra MariaDB real: rango por
+        // fecha, una consulta batch de líneas y costo/margen estimados por producto.
+        ReportesService.ResumenVentas resumen = reportes.resumenVentas(clock.today(), clock.today());
+        assertThat(resumen.cantidadVentas()).isEqualTo(1);
+        assertThat(resumen.ingresoTotalCents()).isEqualTo(25_000L);
+        assertThat(resumen.principales()).singleElement().satisfies(vendido -> {
+            assertThat(vendido.cantidad()).isEqualByComparingTo("0.250");
+            assertThat(vendido.ingresoCents()).isEqualTo(25_000L);
+            assertThat(vendido.costoCents()).isEqualTo(12_500L);
+            assertThat(vendido.margenCents()).isEqualTo(12_500L);
+        });
     }
 }

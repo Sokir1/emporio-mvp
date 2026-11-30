@@ -27,6 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Reportes ejecutivos y conciliación del Emporio.
@@ -97,19 +98,32 @@ public class ReportesService {
      * Resumen del período: cantidad de ventas válidas, ingreso total y los productos
      * más vendidos (por cantidad y, en empate, por ingreso), con su costo estimado
      * y el margen resultante.
+     *
+     * <p>El período se resuelve completo en SQL ({@code desde} inclusivo y
+     * {@code hasta} inclusivo por día) y las líneas se cargan en una sola consulta
+     * batch: el resumen hace como máximo dos consultas por render, sin importar
+     * cuántas ventas tenga el período.</p>
      */
     public ResumenVentas resumenVentas(LocalDate desde, LocalDate hasta) {
-        List<Sale> ventas = sales
-            .findByCancelledFalseAndCreatedAtGreaterThanEqualOrderByCreatedAtAsc(desde.atStartOfDay())
+        List<Sale> ventas = sales.ventasDelPeriodo(desde.atStartOfDay(), inicioDelDiaSiguiente(hasta));
+        if (ventas.isEmpty()) {
+            return new ResumenVentas(desde, hasta, 0L, 0L, List.of());
+        }
+
+        // Una sola consulta para las líneas de todas las ventas del período; se
+        // agrupan por venta para conservar el orden de aparición de cada producto y,
+        // con él, el desempate estable del ranking.
+        Map<Long, List<SaleLine>> lineasPorVenta = lines
+            .findBySaleIdInOrderByIdAsc(ventas.stream().map(venta -> venta.id).toList())
             .stream()
-            .filter(venta -> !venta.createdAt.toLocalDate().isAfter(hasta))
-            .toList();
+            .collect(Collectors.groupingBy(linea -> linea.sale.id, LinkedHashMap::new,
+                Collectors.toList()));
 
         BigDecimal ingresoTotal = BigDecimal.ZERO;
         Map<Long, AcumuladoProducto> acumulados = new LinkedHashMap<>();
         for (Sale venta : ventas) {
             ingresoTotal = ingresoTotal.add(venta.total);
-            for (SaleLine linea : lines.findBySaleIdOrderByIdAsc(venta.id)) {
+            for (SaleLine linea : lineasPorVenta.getOrDefault(venta.id, List.of())) {
                 Lot lote = desproxificar(linea.lot);
                 Product producto = desproxificar(lote.product);
                 AcumuladoProducto acumulado = acumulados.computeIfAbsent(producto.id,
@@ -407,6 +421,11 @@ public class ReportesService {
         return lote.quantity != null && lote.quantity.signum() > 0
             && "APTO".equals(lote.quality)
             && (lote.expiresOn == null || !lote.expiresOn.isBefore(hoy));
+    }
+
+    /** Inicio del día siguiente a {@code hasta}, exclusivo, para el filtro SQL. */
+    private static LocalDateTime inicioDelDiaSiguiente(LocalDate hasta) {
+        return hasta.equals(LocalDate.MAX) ? LocalDateTime.MAX : hasta.plusDays(1).atStartOfDay();
     }
 
     private static long centavos(BigDecimal pesos) {

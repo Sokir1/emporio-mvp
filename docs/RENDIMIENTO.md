@@ -31,6 +31,7 @@ trayendo cientos de filas y decenas de consultas por render.
 | Alertas de vencimiento | cargaba todos los lotes positivos y filtraba | `findExpiring(limit)` con `quantity > 0` y `expires_on <= :limit` |
 | Valor de inventario | recorría todos los lotes | `sum(quantity * unit_cost)` en una consulta |
 | Tablero semanal | cargaba todas las ventas | ventana de 7 días, solo no anuladas |
+| Reporte ejecutivo (ventas) | ventas desde `desde` y una consulta de líneas por venta (N+1); `hasta` filtrado en memoria | ventas del período en SQL (`hasta` inclusivo por día) y una consulta batch de líneas con lote y producto: **2 consultas como máximo** |
 
 Las plantillas de listado reciben `rows`, `sales`, `movements`, `lots` y el
 atributo `pagina` con el contrato de la sección 4; además incorporan controles
@@ -188,7 +189,12 @@ PERF|/ventas|consultas=2|ms=...
 PERF|/movimientos|consultas=2|ms=...
 PERF|/productos|consultas=4|ms=...
 PERF|/bodega|consultas=3|ms=...
+PERF|resumenVentas|consultas=2|ventas=42
 ```
+
+`RendimientoTest#resumenVentasRespetaHastaYNoHaceN1` comprueba ese último valor:
+una venta de un día vecino no entra al resumen y el margen por producto sigue
+saliendo del costo del lote original.
 
 Para contar SQL en la aplicación real:
 
