@@ -44,9 +44,10 @@ memoria. Los tests etiquetados `mariadb-it` quedan excluidos por defecto: el bui
 levanta contenedores ni necesita el daemon de Docker encendido. El `verify` exige además el
 umbral JaCoCo y deja el reporte en `verification/target/site/jacoco/`.
 
-En la versión **3.0.0** la suite rápida reporta **232 tests, 0 fallos, 0 errores** sobre **100
-clases de producción**, con **89,41 % de líneas** (1.519 de 1.699), **86,52 % de instrucciones**
-(10.215 de 11.806) y **65,18 % de ramas** (599 de 919).
+En la corrida del **2026-11-30** (`main` @ `5992845`) la suite rápida reporta **271 tests, 0
+fallos, 0 errores** en **34 suites**, sobre **104 clases analizadas**, con **90,63 % de líneas**
+(1.645 de 1.815), **88,05 % de instrucciones** (11.037 de 12.535) y **67,92 % de ramas**
+(684 de 1.007).
 
 ## Pruebas de integración con MariaDB (Testcontainers)
 

@@ -52,7 +52,7 @@ flowchart LR
         MVC[EmporioController<br/>Spring MVC]
         Api[ApiInventoryController<br/>API REST /api/v1]
         Reports[ReportesController<br/>reporte ejecutivo]
-        Views[18 plantillas Thymeleaf]
+        Views[18 plantillas + layout]
         Service[InventoryService<br/>escritura transaccional]
         Queries[InventoryQueries<br/>lecturas]
         Repos[Spring Data JPA]
@@ -157,7 +157,7 @@ $env:MAVEN_OPTS = '-Xmx512m'
 
 `Backend/pom.xml verify` compila, empaqueta y ejecuta **SpotBugs** con `effort=Max` y `failOnError=true`: el análisis debe quedar en cero y cualquier hallazgo nuevo rompe el build (`Backend/spotbugs-exclude.xml` solo documenta falsos positivos justificados). `verification/pom.xml verify` compila las fuentes reales de `Backend/src/main/java`, carga las vistas de `Frontend` y ejecuta la suite con H2 en memoria; no necesita MariaDB ni Docker. El **umbral JaCoCo** (87 % de líneas y 83 % de instrucciones) falla el build ante una regresión, y `ArchitectureRulesTest` (ArchUnit) impide que `service`, `model` o `repository` dependan de `controller`, `web` o `api`. Al terminar queda el reporte en `verification/target/site/jacoco/index.html`.
 
-**Resultado verificado de la 3.0.0** (Windows, Temurin 25, `MAVEN_OPTS=-Xmx512m`): la suite rápida reporta **232 pruebas, 0 fallos, 0 errores** sobre **100 clases de producción**, con **89,41 % de cobertura de líneas** (1.519 de 1.699), **86,52 % de instrucciones** (10.215 de 11.806) y **65,18 % de ramas** (599 de 919); el umbral de 87 %/83 % se cumple. `Backend` termina con **SpotBugs en 0 bugs** y `BUILD SUCCESS`, y la integración con MariaDB 11.4 vía Testcontainers suma **5 pruebas** (`MariaDbSmokeIT` + `MariaDbFullFlowIT`), también en verde.
+**Resultado verificado (2026-11-30, `main` @ `5992845`)**: la suite rápida reporta **271 pruebas, 0 fallos, 0 errores** en **34 suites**, sobre **104 clases analizadas**, con **90,63 % de cobertura de líneas** (1.645 de 1.815), **88,05 % de instrucciones** (11.037 de 12.535) y **67,92 % de ramas** (684 de 1.007); el umbral de 87 %/83 % se cumple. `Backend` termina con **SpotBugs en 0 bugs** y `BUILD SUCCESS`. La suite `mariadb-it` (5 pruebas: `MariaDbSmokeIT` + `MariaDbFullFlowIT`) no se ejecutó en esta corrida porque requiere Docker.
 
 Para ejecutar las mismas pruebas contra MariaDB, apunta las variables a una base de pruebas **vacía y exclusiva** (las pruebas vacían tablas de inventario):
 
@@ -178,7 +178,7 @@ Las pruebas de integración etiquetadas `mariadb-it` corren aparte con Testconta
 | `Backend/` | Proyecto Spring Boot: configuración, controladores MVC, API REST, servicios, entidades, repositorios y migraciones Flyway |
 | `Backend/src/main/java/cl/emporio/api/` | API versionada `/api/v1`: controlador, DTOs, errores RFC 7807, conciliación y configuración OpenAPI |
 | `Backend/src/main/resources/db/migration/` | Migraciones versionadas del esquema (`V1__inventario.sql`, `V2__indices_y_paginacion.sql` y `V3__constraints_y_indices.sql`) |
-| `Frontend/` | 18 plantillas Thymeleaf, CSS, JavaScript y la marca SVG |
+| `Frontend/` | 18 plantillas Thymeleaf + `layout.html` (19 archivos), CSS, JavaScript y la marca SVG |
 | `Escritorio/` | Código C# de Windows Forms + WebView2, abridores y scripts de arranque, respaldo y parada |
 | `verification/` | Módulo Maven independiente que compila las fuentes de `Backend` y ejecuta las pruebas del sistema sobre H2 o MariaDB |
 | `docs/` | Arquitectura, ADRs, modelo de datos, compilación, despliegue, observabilidad, concurrencia y runbook de incidentes |

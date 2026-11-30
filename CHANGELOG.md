@@ -8,6 +8,23 @@ el proyecto usa versionado semántico. Cada versión publicada corresponde a un 
 
 ## [Unreleased]
 
+Cambios mergeados el 2026-11-30 en `main` @ `5992845`.
+
+### Corregido
+
+- fix(api): recolecta las entradas fallidas del registro de idempotencia (`26ea6c3`)
+- fix(ventas): confirma el cambio de lugar antes de perder las líneas (`ed71ca1`)
+- fix(usuarios): baja y reactivación con revocación de la sesión viva (`d0c606d`)
+
+### Seguridad
+
+- fix(escritorio): credenciales en una sola escritura, fuera de la raíz y con ACL (`d2719f5`)
+- fix(compose): publica la web solo en loopback por defecto (`0410327`)
+
+### Cambiado
+
+- chore(ci): pinnea las actions de los workflows por SHA (`a66e305`)
+
 ## [3.0.0] - 2026-11-29
 
 Primera entrega de producción posterior a la 1.0.0: API REST versionada,
