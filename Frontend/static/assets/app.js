@@ -628,13 +628,34 @@ if (saleForm) {
   });
 
   // Con JavaScript, cambiar el lugar renueva la disponibilidad con el mismo
-  // botón GET; sin JavaScript ese botón queda visible como fallback.
+  // botón GET; si hay líneas cargadas se confirma antes porque la recarga las
+  // descarta. Sin JavaScript ese botón queda visible como fallback.
+  let lugarPrevio = '';
   if (location && availabilityButton) {
-    location.addEventListener('change', () => {
+    location.addEventListener('change', async () => {
+      const hayLineas = [...saleForm.querySelectorAll('.sale-product-select')]
+        .some(select => select.value);
+      if (hayLineas) {
+        const hayDialogo = !!document.getElementById('confirm-dialog')?.showModal;
+        const aceptado = hayDialogo
+          ? await window.confirmar({
+              title: 'Cambiar de lugar',
+              message: 'Se perderán las líneas cargadas. ¿Cambiar de lugar?',
+              confirmLabel: 'Cambiar',
+              danger: false
+            })
+          : window.confirm('Se perderán las líneas cargadas. ¿Cambiar de lugar?');
+        if (!aceptado) {
+          location.value = lugarPrevio;
+          return;
+        }
+      }
+      lugarPrevio = location.value;
       if (location.value) availabilityButton.click();
     });
   }
   if (location && !location.value && realLocations.length === 1) location.value = realLocations[0].value;
+  if (location) lugarPrevio = location.value;
   update();
 }
 
