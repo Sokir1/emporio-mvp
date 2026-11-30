@@ -44,6 +44,17 @@ El primer arranque crea `datos\CREDENCIALES.txt` con la dirección, la clave ini
 
 El archivo queda fuera de la raíz del paquete y con una ACL que lo deja leer solo a la cuenta de Windows que instaló, más `SYSTEM` y `Administrators` (para respaldos y soporte). Si `datos\` está en un volumen FAT o exFAT, Windows no admite ACL: el arranque avisa y sigue sin restringir el archivo.
 
+Los respaldos `respaldos\emporio-*.sql` se escriben primero en un `.tmp`, se validan (código de salida del dump y tamaño mayor que cero) y recién entonces toman el nombre final; un dump fallido no deja un `.sql` de 0 bytes ni bloquea el reintento del día siguiente. Cada `.sql` recibe la misma ACL que `CREDENCIALES.txt` al escribirse y, al arrancar Emporio, se repasa la ACL de todos los `.sql` de `respaldos\`; también se puede forzar con `Emporio.ps1 -RepararPermisos`. Un `.sql` copiado desde otra PC conserva la ACL de origen hasta ese repaso. Si `respaldos\` está en FAT/exFAT, el arranque avisa y el respaldo se guarda igual, sin restricción de permisos.
+
 Qué **no** protege: `datos\configuracion.json` guarda en claro la clave de administrador y las contraseñas de MariaDB, y `datos\administracion.ini` / `datos\conexion.ini` guardan las credenciales de la base; esos archivos todavía no llevan ACL. En una PC compartida con más de una cuenta de Windows la restricción de `CREDENCIALES.txt` no alcanza; aplicar la misma ACL a esos archivos queda pendiente de decidir cuántas cuentas usan Emporio.
+
+## Restaurar un respaldo
+
+1. Cerrá Emporio: `Emporio.ps1 -Accion Detener`.
+2. Abrí la base en una consola aparte: `runtime\mariadb\bin\mariadbd.exe --defaults-file=datos\base\my.ini --bind-address=127.0.0.1 --console`.
+3. Importá el dump; incluye `CREATE DATABASE`/`USE emporio` y `DROP TABLE IF EXISTS`, así que reemplaza las tablas: `runtime\mariadb\bin\mariadb.exe --defaults-extra-file=datos\administracion.ini --default-character-set=utf8mb4 < respaldos\emporio-AAAAMMDD-HHMMSS.sql`.
+4. Cerrá esa consola y volvé a abrir Emporio.
+
+Restaurar desde otra cuenta de Windows requiere Administrador (o iniciar sesión con la cuenta que creó el archivo): la ACL deja leer solo a esa cuenta, `SYSTEM` y `Administrators`.
 
 Este repositorio publica el código de la versión final. No redistribuye el paquete privado de entrega ni los datos de una instalación. La comprobación del backend y las pruebas de inventario no sustituyen una prueba del paquete Windows completo.
