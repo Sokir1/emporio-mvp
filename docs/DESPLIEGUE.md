@@ -88,6 +88,7 @@ producción exige las tres claves secretas y falla si no están definidas.
 | Variable | Obligatoria en producción | Desarrollo por defecto | Para qué |
 | --- | --- | --- | --- |
 | `APP_PORT` | No | `8080` | Puerto publicado en el anfitrión hacia la web. |
+| `APP_BIND` | No | `127.0.0.1` | Interfaz del anfitrión donde se publica la web. Solo loopback por defecto; `0.0.0.0` la expone a la LAN (ver [Puertos](#puertos)). |
 | `ADMIN_USERNAME` | No | `admin` | Usuario administrador inicial. |
 | `ADMIN_PASSWORD` | Sí | `emporio_admin_dev` (solo desarrollo) | Clave del primer administrador. Entre 12 y 72 bytes. |
 | `MARIADB_USER` | No | `emporio_app` | Usuario de la aplicación en MariaDB. |
@@ -113,8 +114,16 @@ recupera la clave anterior o recrea la base con `.\scripts\docker.ps1 reset`.
 
 | Puerto | Dónde | Uso |
 | --- | --- | --- |
-| `APP_PORT` (8080 por defecto) | Anfitrión → contenedor `app:8080` | Interfaz web. Es el único puerto publicado. |
+| `APP_BIND`:`APP_PORT` (`127.0.0.1`:8080 por defecto) | Anfitrión → contenedor `app:8080` | Interfaz web. Es el único puerto publicado y por defecto escucha solo en loopback. |
 | 3306 | Red interna de Compose | MariaDB, accesible solo desde el contenedor `app` o con `docker compose exec`. |
+
+La web también escucha solo en loopback por defecto: `docker compose up` no la
+publica en la LAN recién clonado. Para exponerla a propósito (por ejemplo, para
+probar desde un celular del mismo Wi-Fi), pon `APP_BIND=0.0.0.0` en `.env` y
+recrea el servicio con `docker compose up -d app`. No lo dejes así en un equipo
+compartido sin TLS ni cortafuegos; si hay un proxy inverso en el mismo equipo,
+mantén `127.0.0.1` y deja que el proxy escuche en la interfaz pública (ver
+[Producción](#producción)).
 
 En producción no abras 3306 en el cortafuegos. Para administrar la base usa
 `.\scripts\docker.ps1 psql` o un túnel SSH.

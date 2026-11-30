@@ -120,6 +120,8 @@ docker compose up -d --build
 
 Cuando `docker compose ps` muestre el servicio `app` como `healthy`, abre <http://127.0.0.1:8080>. Sin `.env`, el stack usa las credenciales de desarrollo conocidas de `docker-compose.yml`; para claves propias, copia `.env.example` a `.env` antes de levantar. El administrador inicial se crea al arrancar con `ADMIN_PASSWORD`; los detalles de variables, respaldos y producción están en [docs/DESPLIEGUE.md](docs/DESPLIEGUE.md).
 
+La web se publica **solo en loopback** (`APP_BIND=127.0.0.1`): un clon recién bajado no queda expuesto en la red local. Para probarla desde otro equipo a propósito, define `APP_BIND=0.0.0.0` en `.env` y reinicia el contenedor; no lo hagas en un equipo compartido sin TLS ni cortafuegos, porque la web queda accesible para toda la LAN. La base de datos nunca publica su puerto.
+
 Con el perfil de observabilidad (`docker compose --profile observability up -d`) se suman Prometheus en <http://127.0.0.1:9090> y Grafana en <http://127.0.0.1:3000>, con el dashboard `emporio-inventario` ya provisionado. La guía está en [docs/OBSERVABILIDAD.md](docs/OBSERVABILIDAD.md).
 
 **Presupuesto de memoria:** el servicio `app` corre con `mem_limit: 512m` y la imagen fija el dimensionado de la JVM para no rozar el límite: `-XX:MaxRAMPercentage=35.0 -XX:InitialRAMPercentage=10.0 -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=64m`. Con tráfico autenticado el RSS medido fue **388 MiB** en el smoke y **429,9 MiB** bajo una carga sostenida de **50 req/s**, ambos dentro de los 512 MB. No repitas `-XX:MaxRAMPercentage` en `JAVA_OPTS`: la línea de comandos gana sobre `JAVA_TOOL_OPTIONS` y el límite del contenedor dejaría de respetarse. El detalle está en [docs/DESPLIEGUE.md](docs/DESPLIEGUE.md).
