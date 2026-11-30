@@ -1,8 +1,12 @@
 package cl.emporio.web;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MvcResult;
@@ -166,6 +170,39 @@ class LoginFlowTest extends WebTestSupport {
         mvc.perform(postComo(cuenta, CLAVE_PRUEBA, "10.0.1.3"))
             .andExpect(status().is3xxRedirection())
             .andExpect(redirectedUrl("/"));
+    }
+
+    @Test
+    @DisplayName("Un POST bloqueado deja LOGIN_BLOQUEADO con el usuario y la IP en la auditoría")
+    void bloqueoQuedaAuditadoParaUsuarioEIp() throws Exception {
+        String cuenta = "login.bloqueo.auditado";
+        String ip = "10.0.0.77";
+        usuario(cuenta, CLAVE_PRUEBA, "VENTAS", true);
+        for (int intento = 0; intento < 5; intento++) {
+            mvc.perform(postComo(cuenta, "clave-equivocada", ip))
+                .andExpect(status().is3xxRedirection());
+        }
+
+        // La auditoría es el logger AUDIT (no hay tabla): se engancha el appender
+        // justo antes del intento bloqueado y se comprueba la línea emitida.
+        Logger auditoria = (Logger) LoggerFactory.getLogger("AUDIT");
+        ListAppender<ILoggingEvent> eventos = new ListAppender<>();
+        eventos.start();
+        auditoria.addAppender(eventos);
+        try {
+            mvc.perform(postComo(cuenta, CLAVE_PRUEBA, ip))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrlPattern("/login/bloqueado*"));
+        } finally {
+            auditoria.detachAppender(eventos);
+            eventos.stop();
+        }
+
+        assertThat(eventos.list)
+            .anySatisfy(evento -> assertThat(evento.getFormattedMessage())
+                .contains("evento=LOGIN_BLOQUEADO")
+                .contains("usuario=\"" + cuenta + "\"")
+                .contains("ip=\"" + ip + "\""));
     }
 
     /** POST de /login simulando el origen indicado, con CSRF como un navegador. */
