@@ -52,7 +52,11 @@ function Protect-Archivo([string]$ruta) {
 function Repair-BackupPermissions {
     try {
         if (-not (Test-Path -LiteralPath $backupRoot)) { return 0 }
+        # Los .sql son dumps completos y los .tmp son restos de un dump interrumpido:
+        # a los dos se les restringe la ACL (no se borran los .tmp por si un proceso
+        # todavía los está escribiendo; proteger es idempotente).
         $archivos=@(Get-ChildItem -LiteralPath $backupRoot -Filter '*.sql' -File)
+        $archivos+=@(Get-ChildItem -LiteralPath $backupRoot -Filter '*.tmp' -File)
         foreach ($archivo in $archivos) { Protect-Archivo $archivo.FullName }
         return $archivos.Count
     } catch {
@@ -66,6 +70,11 @@ function Save-Backup([string]$filename) {
     $tmp="$backupFile.tmp"
     try {
         Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        # El .tmp nace vacío y con la ACL restringida antes de que el dump lo abra:
+        # mariadb-dump trunca el archivo existente, así que hereda las 3 ACE y no
+        # queda legible para otras cuentas mientras se escribe.
+        New-Item -ItemType File -Path $tmp -Force | Out-Null
+        Protect-Archivo $tmp
         & "$mariaRoot\bin\mariadb-dump.exe" "--defaults-extra-file=$dbRootFile" --single-transaction --routines --triggers --hex-blob --default-character-set=utf8mb4 "--result-file=$tmp" --databases emporio
         if ($LASTEXITCODE -ne 0) { throw 'No se pudo guardar el respaldo de la base.' }
         if (-not (Test-Path -LiteralPath $tmp)) { throw 'No se pudo guardar el respaldo de la base.' }
