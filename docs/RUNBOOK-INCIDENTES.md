@@ -450,7 +450,7 @@ WHERE username = 'admin';
 
 Debe afectar exactamente una fila. Si `enabled` está en `0`, la cuenta no podrá entrar aunque la clave sea correcta; actívala solo si el negocio lo autoriza. Reinicia la aplicación para invalidar sesiones y bloqueos, entra con la clave temporal y cámbiala de inmediato desde **Mi cuenta** por una clave definitiva. Verifica `LOGIN_OK` y `CAMBIO_CLAVE` en `AUDIT`.
 
-Si otro `ADMIN` aún puede entrar, la vía menos invasiva es crear una cuenta `ADMIN` nueva desde `/usuarios`, entrar con ella y desde ahí rotar la clave de la cuenta comprometida; si hay que deshabilitarla, se hace con un `UPDATE app_users SET enabled = 0` controlado, porque la interfaz no expone esa acción. La actualización SQL directa del hash queda para cuando no hay ninguna sesión administrativa disponible.
+Si otro `ADMIN` aún puede entrar, la vía menos invasiva es crear una cuenta `ADMIN` nueva desde `/usuarios`, entrar con ella y desde ahí rotar la clave de la cuenta comprometida; si hay que deshabilitarla, se hace desde `/usuarios` con **Dar de baja** (la sesión abierta de esa cuenta se cierra en el acto) o, si la interfaz no responde, con un `UPDATE app_users SET enabled = 0` controlado. La actualización SQL directa del hash queda para cuando no hay ninguna sesión administrativa disponible.
 
 Si no hay acceso SQL, la última alternativa es recrear el administrador con `Bootstrap`, sabiendo que **borra las cuentas**:
 

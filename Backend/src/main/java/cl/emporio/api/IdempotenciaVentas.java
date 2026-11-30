@@ -69,7 +69,9 @@ public final class IdempotenciaVentas {
     }
 
     /**
-     * Ejecuta la venta una sola vez por {@code (usuario, clave)} y guarda la respuesta.
+     * Ejecuta la venta una sola vez por {@code (usuario, clave)} y guarda la respuesta
+     * exitosa. Si la ejecución falla, la entrada se retira del registro para que un
+     * reintento legítimo pueda volver a intentarla.
      *
      * @param usuario usuario autenticado que origina la venta (la clave se acota a él)
      * @param clave   valor de {@code Idempotency-Key}; si es nulo o vacío no hay idempotencia
@@ -103,11 +105,28 @@ public final class IdempotenciaVentas {
                     log.debug("Se reutiliza la respuesta guardada para la Idempotency-Key '{}'", clave);
                     return entrada.respuesta;
                 }
-                ResponseEntity<ApiDtos.SaleSummary> respuesta = operacion.get();
+                ResponseEntity<ApiDtos.SaleSummary> respuesta;
+                try {
+                    respuesta = operacion.get();
+                } catch (RuntimeException e) {
+                    // La venta falló: la entrada no puede quedar viva sin respuesta, porque
+                    // nunca vencería y bloquearía los reintentos con la misma clave.
+                    entradas.remove(claveInterna, entrada);
+                    throw e;
+                }
                 entrada.respuesta = respuesta;
                 return respuesta;
             }
         }
+    }
+
+    /**
+     * Cantidad de claves registradas; solo para tests.
+     *
+     * @return número de entradas vivas, incluidas las que están en curso
+     */
+    int entradasRegistradas() {
+        return entradas.size();
     }
 
     /**

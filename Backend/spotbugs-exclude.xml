@@ -8,6 +8,9 @@
   * InventoryService y ApiReconciliationService guardan el EntityManager de JPA
     (EI_EXPOSE_REP2). Es el patrón normal de un servicio @Transactional: el
     contenedor lo inyecta y el servicio no lo expone.
+  * SesionesUsuario guarda el SessionRegistry de Spring Security (EI_EXPOSE_REP2):
+    también lo inyecta el contenedor, no se expone y solo se usa para marcar
+    sesiones vencidas.
   * ReceiptForm.expiresOn/supplierId son campos públicos sin escritura en Java:
     los completa el binding de Spring MVC por reflexión (UWF es un falso
     positivo del análisis estático).
@@ -31,6 +34,10 @@
   </Match>
   <Match>
     <Class name="cl.emporio.api.ApiReconciliationService"/>
+    <Bug pattern="EI_EXPOSE_REP2"/>
+  </Match>
+  <Match>
+    <Class name="cl.emporio.security.SesionesUsuario"/>
     <Bug pattern="EI_EXPOSE_REP2"/>
   </Match>
   <Match>
