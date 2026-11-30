@@ -86,8 +86,9 @@ desde el arranque:
 | `emporio.stock.lotes_aptos` | `emporio_stock_lotes_aptos` | Gauge | Lotes con stock, calidad APTO y sin vencer |
 
 Todas llevan `application="emporio"` por `management.metrics.tags.application`.
-El gauge se calcula en cada scrape leyendo `LotRepository` y aplica la misma regla
-`InventoryService.available(...)` que usa FEFO; si la base no responde devuelve
+El gauge se resuelve en cada scrape con una única consulta `count` de
+`LotRepository.countAptos`, que aplica la misma regla `InventoryService.available(...)`
+que usa FEFO sin cargar los lotes ni sus asociaciones; si la base no responde devuelve
 `NaN` para no romper el scrape completo.
 
 > **Estado actual**: los tres contadores están conectados en

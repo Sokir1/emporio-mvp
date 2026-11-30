@@ -104,4 +104,18 @@ public interface LotRepository extends JpaRepository<Lot,Long> {
     /** Valor del inventario físico; antes se calculaba recorriendo todos los lotes. */
     @Query("select coalesce(sum(l.quantity * l.unitCost), 0) from Lot l where l.quantity > 0")
     BigDecimal valorStock();
+
+    /**
+     * Cantidad de lotes disponibles según la regla FEFO de
+     * {@code InventoryService.available}: stock positivo, calidad APTO y sin vencer
+     * (un lote que vence hoy todavía cuenta). Es una agregación en SQL, pensada para el
+     * gauge de Prometheus: no carga los lotes ni resuelve sus asociaciones.
+     */
+    @Query("""
+        select count(l)
+        from Lot l
+        where l.quantity > 0 and l.quality = 'APTO'
+          and (l.expiresOn is null or l.expiresOn >= :today)
+        """)
+    long countAptos(@Param("today") LocalDate today);
 }
