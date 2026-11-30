@@ -32,6 +32,7 @@ trayendo cientos de filas y decenas de consultas por render.
 | Valor de inventario | recorría todos los lotes | `sum(quantity * unit_cost)` en una consulta |
 | Tablero semanal | cargaba todas las ventas | ventana de 7 días, solo no anuladas |
 | Reporte ejecutivo (ventas) | ventas desde `desde` y una consulta de líneas por venta (N+1); `hasta` filtrado en memoria | ventas del período en SQL (`hasta` inclusivo por día) y una consulta batch de líneas con lote y producto: **2 consultas como máximo** |
+| Conciliación (reporte ejecutivo y API) | cargaba todos los movimientos y todos los lotes en memoria, con asociaciones EAGER | una consulta agregada por lote (`left join` + `group by`) compartida por el reporte y `GET /api/v1/reconciliation`: **1 consulta**, sin materializar el historial |
 
 Las plantillas de listado reciben `rows`, `sales`, `movements`, `lots` y el
 atributo `pagina` con el contrato de la sección 4; además incorporan controles
@@ -190,11 +191,16 @@ PERF|/movimientos|consultas=2|ms=...
 PERF|/productos|consultas=4|ms=...
 PERF|/bodega|consultas=3|ms=...
 PERF|resumenVentas|consultas=2|ventas=42
+PERF|conciliar|consultas=1|lotes=50|movimientos=10200
 ```
 
 `RendimientoTest#resumenVentasRespetaHastaYNoHaceN1` comprueba ese último valor:
 una venta de un día vecino no entra al resumen y el margen por producto sigue
 saliendo del costo del lote original.
+
+`RendimientoTest#conciliacionUsaUnaConsultaAgregada` mide la conciliación con 200
+y 10.200 movimientos: el conteo se mantiene en **1 consulta** y la misma consulta
+agregada reporta el descuadre con su detalle y su cantidad de movimientos.
 
 Para contar SQL en la aplicación real:
 

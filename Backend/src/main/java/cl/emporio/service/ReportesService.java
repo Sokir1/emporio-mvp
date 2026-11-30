@@ -2,13 +2,11 @@ package cl.emporio.service;
 
 import cl.emporio.model.Location;
 import cl.emporio.model.Lot;
-import cl.emporio.model.Movement;
 import cl.emporio.model.Product;
 import cl.emporio.model.Sale;
 import cl.emporio.model.SaleLine;
 import cl.emporio.repository.LocationRepository;
 import cl.emporio.repository.LotRepository;
-import cl.emporio.repository.MovementRepository;
 import cl.emporio.repository.SaleLineRepository;
 import cl.emporio.repository.SaleRepository;
 import org.springframework.stereotype.Service;
@@ -21,7 +19,6 @@ import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -61,16 +58,14 @@ public class ReportesService {
     private final SaleRepository sales;
     private final SaleLineRepository lines;
     private final LotRepository lots;
-    private final MovementRepository movements;
     private final LocationRepository locations;
     private final BusinessClock clock;
 
     public ReportesService(SaleRepository sales, SaleLineRepository lines, LotRepository lots,
-                           MovementRepository movements, LocationRepository locations, BusinessClock clock) {
+                           LocationRepository locations, BusinessClock clock) {
         this.sales = sales;
         this.lines = lines;
         this.lots = lots;
-        this.movements = movements;
         this.locations = locations;
         this.clock = clock;
     }
@@ -262,39 +257,37 @@ public class ReportesService {
      * (entradas, ventas, traslados, ajustes y anulaciones) debe ser igual a
      * {@code lot.quantity}. Devuelve los lotes revisados y el detalle de los que no
      * cuadran, sin corregir nada: la decisión es del encargado.
+     *
+     * <p>La comparación se resuelve con la misma consulta agregada que usa la API
+     * ({@link LotRepository#conciliacionPorLote()}): una fila por lote con
+     * {@code sum(movements.quantity)} y su conteo. Así el reporte no carga el
+     * historial completo ni resuelve asociaciones EAGER, y el costo no crece con
+     * la cantidad de movimientos.</p>
      */
     public Conciliacion conciliar() {
-        Map<Long, BigDecimal> sumaMovimientos = new HashMap<>();
-        Map<Long, Integer> cantidadMovimientos = new HashMap<>();
-        long movimientosRevisados = 0L;
-        for (Movement movimiento : movements.findAll()) {
-            movimientosRevisados++;
-            Long loteId = desproxificar(movimiento.lot).id;
-            BigDecimal cantidad = movimiento.quantity == null ? BigDecimal.ZERO : movimiento.quantity;
-            sumaMovimientos.merge(loteId, cantidad, BigDecimal::add);
-            cantidadMovimientos.merge(loteId, 1, Integer::sum);
-        }
-
+        List<Object[]> filas = lots.conciliacionPorLote();
         List<DiscrepanciaLote> discrepancias = new ArrayList<>();
         BigDecimal diferenciaAbsoluta = BigDecimal.ZERO;
-        int lotesRevisados = 0;
-        for (Lot lote : lots.findAllByOrderByIdDesc()) {
-            lotesRevisados++;
-            BigDecimal registrado = lote.quantity == null ? BigDecimal.ZERO : lote.quantity;
-            BigDecimal suma = sumaMovimientos.getOrDefault(lote.id, BigDecimal.ZERO);
+        long movimientosRevisados = 0L;
+        for (Object[] fila : filas) {
+            long movimientos = numero(fila[7]);
+            movimientosRevisados += movimientos;
+            BigDecimal registrado = decimal(fila[5]);
+            BigDecimal suma = decimal(fila[6]);
             BigDecimal diferencia = registrado.subtract(suma);
             if (diferencia.signum() != 0) {
-                Product producto = desproxificar(lote.product);
-                Location ubicacion = desproxificar(lote.location);
-                discrepancias.add(new DiscrepanciaLote(lote.id, lote.code, producto.name,
-                    ubicacion.name, registrado, suma, diferencia,
-                    cantidadMovimientos.getOrDefault(lote.id, 0)));
+                discrepancias.add(new DiscrepanciaLote(numero(fila[0]), (String) fila[1],
+                    (String) fila[3], (String) fila[4], registrado, suma, diferencia,
+                    Math.toIntExact(movimientos)));
                 diferenciaAbsoluta = diferenciaAbsoluta.add(diferencia.abs());
             }
         }
+        // La consulta entrega los lotes de id descendente; este orden estable
+        // conserva el desempate anterior entre diferencias de igual magnitud.
         discrepancias.sort(Comparator.comparing(DiscrepanciaLote::diferencia,
             Comparator.comparing((BigDecimal valor) -> valor.abs()).reversed()));
-        return new Conciliacion(lotesRevisados, movimientosRevisados, discrepancias, diferenciaAbsoluta);
+        return new Conciliacion(filas.size(), movimientosRevisados, discrepancias,
+            diferenciaAbsoluta);
     }
 
     // ------------------------------------------------------------- CSV
@@ -435,6 +428,20 @@ public class ReportesService {
 
     private static String plano(BigDecimal valor) {
         return valor == null ? "0" : valor.stripTrailingZeros().toPlainString();
+    }
+
+    /**
+     * Normaliza un agregado numérico de la consulta de conciliación a
+     * {@link BigDecimal}; {@code sum} llega nulo cuando el lote no tiene movimientos.
+     */
+    private static BigDecimal decimal(Object valor) {
+        if (valor == null) return BigDecimal.ZERO;
+        if (valor instanceof BigDecimal decimal) return decimal;
+        return new BigDecimal(valor.toString());
+    }
+
+    private static long numero(Object valor) {
+        return valor == null ? 0L : ((Number) valor).longValue();
     }
 
     private static final class AcumuladoProducto {

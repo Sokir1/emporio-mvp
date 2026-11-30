@@ -228,6 +228,135 @@ class RendimientoTest {
     }
 
     @Test @WithMockUser(username = "admin", roles = "ADMIN")
+    @DisplayName("conciliar usa una consulta agregada y no crece con el historial")
+    void conciliacionUsaUnaConsultaAgregada() {
+        int lotesSembrados = 50;
+        int movimientosIniciales = 4;
+        int movimientosExtra = 200;
+        int descuadreConocido = 3;
+
+        new TransactionTemplate(tm).executeWithoutResult(tx -> {
+            limpiarTodo();
+
+            Location sala = new Location();
+            sala.name = "Sala de conciliación";
+            sala.description = "Historial grande para medir la conciliación";
+            locations.save(sala);
+
+            Product producto = producto("CONC-PERF", "Producto de conciliación", "1000");
+            products.save(producto);
+
+            List<Lot> lotes = new ArrayList<>();
+            for (int i = 0; i < lotesSembrados; i++) {
+                Lot lote = new Lot();
+                lote.product = producto;
+                lote.location = sala;
+                lote.code = "CONC-" + i;
+                lote.quantity = new BigDecimal(movimientosIniciales);
+                lote.unitCost = new BigDecimal("500");
+                lote.receivedOn = clock.today();
+                lote.quality = "APTO";
+                lotes.add(lote);
+            }
+            lots.saveAll(lotes);
+
+            List<Movement> historial = new ArrayList<>();
+            for (Lot lote : lotes) {
+                for (int j = 0; j < movimientosIniciales; j++) {
+                    historial.add(movimiento(lote, clock.now().minusMinutes(j)));
+                }
+            }
+            // Un descuadre conocido de 3 kg para comprobar que la agregación sigue
+            // reportando el detalle con el mismo formato del reporte.
+            lotes.get(0).quantity = new BigDecimal(movimientosIniciales + descuadreConocido);
+            movements.saveAll(historial);
+        });
+
+        MedicionConciliacion chico = medirConciliacion();
+
+        new TransactionTemplate(tm).executeWithoutResult(tx -> {
+            List<Lot> lotes = lots.findAll();
+            List<Movement> historial = new ArrayList<>(lotes.size() * movimientosExtra);
+            for (Lot lote : lotes) {
+                lote.quantity = lote.quantity.add(new BigDecimal(movimientosExtra));
+                for (int j = 0; j < movimientosExtra; j++) {
+                    historial.add(movimiento(lote, clock.now().minusMinutes(j)));
+                }
+            }
+            lots.saveAll(lotes);
+            movements.saveAll(historial);
+        });
+
+        MedicionConciliacion grande = medirConciliacion();
+        long movimientosGrande = (long) lotesSembrados * (movimientosIniciales + movimientosExtra);
+        System.out.println("PERF|conciliar|consultas=" + grande.consultas()
+            + "|lotes=" + lotesSembrados + "|movimientos=" + movimientosGrande);
+
+        assertThat(chico.consultas())
+            .as("consultas SQL de la conciliación con historial chico")
+            .isLessThanOrEqualTo(3);
+        assertThat(grande.consultas())
+            .as("consultas SQL de la conciliación con historial grande")
+            .isLessThanOrEqualTo(3);
+        assertThat(grande.consultas())
+            .as("el número de consultas no crece con el historial")
+            .isEqualTo(chico.consultas());
+
+        ReportesService.Conciliacion conciliacion = grande.conciliacion();
+        assertThat(conciliacion.lotesRevisados()).isEqualTo(lotesSembrados);
+        assertThat(conciliacion.movimientosRevisados()).isEqualTo(movimientosGrande);
+        assertThat(conciliacion.cantidadDiscrepancias()).isEqualTo(1);
+        assertThat(conciliacion.discrepancias().get(0).codigo()).isEqualTo("CONC-0");
+        assertThat(conciliacion.discrepancias().get(0).cantidadLote())
+            .isEqualByComparingTo(Integer.toString(movimientosIniciales + movimientosExtra + descuadreConocido));
+        assertThat(conciliacion.discrepancias().get(0).sumaMovimientos())
+            .isEqualByComparingTo(Integer.toString(movimientosIniciales + movimientosExtra));
+        assertThat(conciliacion.discrepancias().get(0).diferencia())
+            .isEqualByComparingTo(Integer.toString(descuadreConocido));
+        assertThat(conciliacion.discrepancias().get(0).movimientos())
+            .isEqualTo(movimientosIniciales + movimientosExtra);
+        assertThat(conciliacion.diferenciaTotalAbsoluta()).isEqualByComparingTo("3");
+    }
+
+    /** Ejecuta la conciliación con estadísticas limpias y devuelve el conteo de SQL. */
+    private MedicionConciliacion medirConciliacion() {
+        Statistics stats = sessionFactory.getStatistics();
+        stats.setStatisticsEnabled(true);
+        reportes.conciliar(); // calienta la consulta; no se cuenta.
+        stats.clear();
+        long inicio = System.nanoTime();
+        ReportesService.Conciliacion conciliacion = reportes.conciliar();
+        long ms = (System.nanoTime() - inicio) / 1_000_000;
+        System.out.println("PERF|conciliar|consultas=" + stats.getPrepareStatementCount()
+            + "|ms=" + ms);
+        return new MedicionConciliacion(conciliacion, stats.getPrepareStatementCount());
+    }
+
+    private void limpiarTodo() {
+        movements.deleteAllInBatch();
+        lines.deleteAllInBatch();
+        sales.deleteAllInBatch();
+        lots.deleteAllInBatch();
+        products.deleteAllInBatch();
+        locations.deleteAllInBatch();
+        suppliers.deleteAllInBatch();
+    }
+
+    private static Movement movimiento(Lot lote, LocalDateTime fecha) {
+        Movement movimiento = new Movement();
+        movimiento.lot = lote;
+        movimiento.createdAt = fecha;
+        movimiento.kind = "AJUSTE";
+        movimiento.quantity = BigDecimal.ONE;
+        movimiento.actor = "admin";
+        movimiento.reason = "Historial de conciliación";
+        return movimiento;
+    }
+
+    private record MedicionConciliacion(ReportesService.Conciliacion conciliacion, long consultas) {
+    }
+
+    @Test @WithMockUser(username = "admin", roles = "ADMIN")
     void paginacionExponePaginaYSoloCargaLaPagina() throws Exception {
         InventoryQueries.Pagina<?> ventas = paginaDe("/ventas", "2", "5");
         org.assertj.core.api.Assertions.assertThat(ventas.page()).isEqualTo(2);
