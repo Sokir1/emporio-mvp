@@ -52,7 +52,7 @@ Qué **no** protege: `datos\configuracion.json` guarda en claro la clave de admi
 
 1. Cerrá Emporio: `Emporio.ps1 -Accion Detener`.
 2. Abrí la base en **una consola aparte** (esa consola queda ocupada por el servidor, no la cierres): `runtime\mariadb\bin\mariadbd.exe --defaults-file=datos\base\my.ini --bind-address=127.0.0.1 --console`.
-3. Abrí una **segunda** consola de PowerShell, situate en la raíz del paquete e importá el dump ahí. El dump incluye `CREATE DATABASE`/`USE emporio` y `DROP TABLE IF EXISTS`, así que reemplaza las tablas. PowerShell no interpreta `<`, por eso la redirección se ejecuta dentro de `cmd.exe` (mantiene los bytes del archivo sin recodificar):
+3. Abrí una **segunda** consola de PowerShell, situate en la carpeta `Sistema\` del paquete e importá el dump ahí. El dump incluye `CREATE DATABASE`/`USE emporio` y `DROP TABLE IF EXISTS`, así que reemplaza las tablas. PowerShell no interpreta `<`, por eso la redirección se ejecuta dentro de `cmd.exe` (mantiene los bytes del archivo sin recodificar):
 
    ```powershell
    cmd.exe /c "runtime\mariadb\bin\mariadb.exe --defaults-extra-file=datos\administracion.ini --default-character-set=utf8mb4 < respaldos\emporio-AAAAMMDD-HHMMSS.sql"

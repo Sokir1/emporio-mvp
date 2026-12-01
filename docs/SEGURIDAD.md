@@ -104,7 +104,7 @@ Cómo se envía hoy:
    `X-XSRF-TOKEN`, o publicar el atributo `_csrf` como
    `<meta name="_csrf" content="...">` (el atributo está disponible en cada
    petición). Hoy `app.js` no hace POST por `fetch`; la preparación existe para cuando
-   se agregue. La plantilla `layout.html` no se modifica en esta tarea.
+   se agregue.
 
 La cookie `SameSite=Lax` es una segunda barrera, pero no reemplaza al token: se
 mantiene el control del lado del servidor.
@@ -210,7 +210,7 @@ ts=<ISO-8601> evento=<LOGIN_OK|LOGIN_FALLIDO|LOGIN_BLOQUEADO|BLOQUEO|LOGOUT|CAMB
 |---|---|---|
 | `LOGIN_OK` | Login correcto | `AutenticacionExitosaHandler` |
 | `LOGIN_FALLIDO` | Credenciales inválidas, cuenta deshabilitada | `AutenticacionFallidaHandler` |
-| `LOGIN_BLOQUEADO` | Intento con la cuenta ya bloqueada | `AutenticacionFallidaHandler` |
+| `LOGIN_BLOQUEADO` | Intento con la cuenta o el par usuario/IP ya bloqueados | `LoginBloqueoFiltro` y `AutenticacionFallidaHandler` |
 | `BLOQUEO` | El intento alcanzó el umbral | `AutenticacionFallidaHandler` + `LoginAttemptService` |
 | `LOGOUT` | Logout explícito | `SecurityConfig` (logout handler) |
 | `CAMBIO_CLAVE` | Cambio de contraseña propio | `AuditoriaWebInterceptor` |

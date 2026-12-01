@@ -169,7 +169,7 @@ El paquete no trae un botón de restauración. El procedimiento es una ventana d
 
    # Redirección de stdin con Start-Process: conserva los bytes del dump
    $restauracion = Start-Process -FilePath $mariadb `
-     -ArgumentList @("--defaults-extra-file=$admin", 'emporio') `
+     -ArgumentList @("--defaults-extra-file=$admin", '--default-character-set=utf8mb4', 'emporio') `
      -RedirectStandardInput $backup -NoNewWindow -Wait -PassThru
    if ($restauracion.ExitCode -ne 0) { throw 'La restauración falló' }
    ```
