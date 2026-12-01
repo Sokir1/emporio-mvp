@@ -8,6 +8,36 @@ el proyecto usa versionado semántico. Cada versión publicada corresponde a un 
 
 ## [Unreleased]
 
+Cambios posteriores a `3.0.0` (PRs #7–#15, auditoría PR #18 en `main` @ `5992845`, y mejoras PR #19 en `mejoras-2026-11-30`).
+
+### Agregado
+
+- `POST /api/v1/sales` soporta cabecera `Idempotency-Key` con caché acotada, TTL y limpieza de fallos (PR #10, `26ea6c3`).
+- Etiquetas imprimibles A5 por lote en `/bodega/lotes/{id}/etiqueta` (PR #12).
+- Costo estimado y margen por producto en reportes y exportación CSV (PR #9).
+- Selector de ventas filtrado por disponibilidad de ubicación y parámetro opcional `locationId` en `/api/v1/products` (PR #15).
+
+### Corregido
+
+- `GET /api/v1/products?locationId=...&status=...` ahora filtra estado y búsqueda por la ubicación indicada en SQL.
+- Formulario de ventas evita filtrar `_csrf` y `saleToken` en la URL al cambiar de ubicación con JS, y pide confirmación antes de descartar líneas (`ed71ca1`).
+- `EmporioController.csv()` neutraliza fórmulas incluso en valores multilínea.
+- `Escritorio/Emporio.ps1`: corrige la interpolación `"*${sid}:F"` y las banderas `/grant:r` de `icacls`, protege `.tmp` y `CREDENCIALES.txt` antes de escribir contenido sensible, y barre `.sql`/`.tmp` al arrancar (`7b58a24`, `28d32f7`).
+- Paginación coherente (`1 de 1`) en listados vacíos (PR #13), búsqueda numérica exacta por número de venta y respuestas 406/415 como ProblemDetail (PR #7, PR #8).
+- Baja y reactivación de usuarios con revocación inmediata de sesiones vivas (`d0c606d`).
+- Eliminación de N+1 en resumen de ventas y conciliación en una sola consulta agregada (PR #11, PR #14).
+
+### Seguridad
+
+- Bloqueo de login por par `(usuario, IP)` con filtro previo, auditoría `LOGIN_BLOQUEADO`, actualización atómica de intentos y cierre de cuenta solo con ≥3 IPs bloqueadas (`7a2eff8`, `616a5ba`).
+- Oculta `unitCost` y exportación CSV de inventario al rol `VENTAS` (PR #7, PR #8).
+- Credenciales de escritorio en una sola escritura fuera de la raíz (`d2719f5`) y `docker-compose.yml` en loopback `127.0.0.1` por defecto (`0410327`).
+
+### Cambiado
+
+- SpotBugs en CI/release (PR #7) y actions de workflows pineadas por SHA completo (`a66e305`).
+- Cifras verificadas al 2026-12-01: 276 pruebas rápidas (0 fallos), 90,87 % líneas / 88,37 % instrucciones / 68,47 % ramas, SpotBugs 0 bugs.
+
 ## [3.0.0] - 2026-11-29
 
 Primera entrega de producción posterior a la 1.0.0: API REST versionada,

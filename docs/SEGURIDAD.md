@@ -104,7 +104,7 @@ Cómo se envía hoy:
    `X-XSRF-TOKEN`, o publicar el atributo `_csrf` como
    `<meta name="_csrf" content="...">` (el atributo está disponible en cada
    petición). Hoy `app.js` no hace POST por `fetch`; la preparación existe para cuando
-   se agregue. La plantilla `layout.html` no se modifica en esta tarea.
+   se agregue.
 
 La cookie `SameSite=Lax` es una segunda barrera, pero no reemplaza al token: se
 mantiene el control del lado del servidor.
@@ -155,17 +155,28 @@ Respuestas de error:
 
 ### 2.6 Límite de intentos de login
 
-Implementado en `security/LoginAttemptService` sin dependencias nuevas:
+Implementado en `security/LoginAttemptService` y `security/LoginBloqueoFiltro` sin
+dependencias nuevas:
 
 - Mapa `ConcurrentHashMap` clave `usuario` + `IP`, con ventana deslizante.
 - Por defecto: máximo **5 fallos en 15 minutos**; el par queda bloqueado **15
   minutos**.
-- Además del par usuario/IP, el bloqueo se evalúa por **cuenta**: si un par
-  usuario/IP alcanzó el límite, la cuenta queda bloqueada también desde otras IP, de
-  modo que cambiar de origen no reabre un acceso ya bloqueado. No pretende frenar un
-  ataque distribuido con muchas IPs: para eso está el rate limiting del borde (ver
-  sección 6).
-- Un login correcto limpia los registros de esa cuenta.
+- El bloqueo es por **par usuario/IP**: cinco fallos desde otra máquina no impiden
+  que el dueño entre con su clave desde la suya. `exito()` borra solo el par que
+  acertó; los bloqueos de las demás IPs se conservan.
+- El bloqueo por **cuenta** se conserva, pero exige pares bloqueados de **al menos
+  3 IPs distintas** (`estaBloqueadoUsuario`). Con una o dos IPs castigadas la
+  cuenta sigue abierta desde un origen nuevo; a partir de tres el patrón ya es
+  distribuido y el `UserDetailsService` marca la cuenta como bloqueada.
+- `LoginBloqueoFiltro` se ejecuta antes de `UsernamePasswordAuthenticationFilter`:
+  si el `POST /login` viene de un par bloqueado, no autentica, audita
+  `loginBloqueado` y redirige a `/login/bloqueado?minutos=N` con el mismo handler.
+- **Residual:** con 1 o 2 IPs bloqueadas, quien tenga la clave correcta todavía
+  puede entrar desde una IP nueva; y un atacante con al menos 3 IPs puede forzar el
+  bloqueo de la cuenta hasta que expire la ventana. La IP sale de `getRemoteAddr()`
+  (no se confía en `X-Forwarded-For`); el default es loopback
+  (`server.address=127.0.0.1` y `APP_BIND=127.0.0.1` en Compose) y publicar en
+  `0.0.0.0` es opt-in detrás de un proxy de confianza.
 - Limpieza periódica (`@Scheduled`, cada 5 minutos) y tope duro de 10.000 registros
   para que un flujo de usuarios inexistentes no haga crecer el mapa sin límite.
 - El mensaje de bloqueo es claro y no revela si la contraseña era correcta:
@@ -199,7 +210,7 @@ ts=<ISO-8601> evento=<LOGIN_OK|LOGIN_FALLIDO|LOGIN_BLOQUEADO|BLOQUEO|LOGOUT|CAMB
 |---|---|---|
 | `LOGIN_OK` | Login correcto | `AutenticacionExitosaHandler` |
 | `LOGIN_FALLIDO` | Credenciales inválidas, cuenta deshabilitada | `AutenticacionFallidaHandler` |
-| `LOGIN_BLOQUEADO` | Intento con la cuenta ya bloqueada | `AutenticacionFallidaHandler` |
+| `LOGIN_BLOQUEADO` | Intento con la cuenta o el par usuario/IP ya bloqueados | `LoginBloqueoFiltro` y `AutenticacionFallidaHandler` |
 | `BLOQUEO` | El intento alcanzó el umbral | `AutenticacionFallidaHandler` + `LoginAttemptService` |
 | `LOGOUT` | Logout explícito | `SecurityConfig` (logout handler) |
 | `CAMBIO_CLAVE` | Cambio de contraseña propio | `AuditoriaWebInterceptor` |

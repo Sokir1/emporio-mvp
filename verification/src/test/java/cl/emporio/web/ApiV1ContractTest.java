@@ -515,6 +515,36 @@ class ApiV1ContractTest extends WebTestSupport {
             .andExpect(content().string(containsString("Swagger UI")));
     }
 
+    @Test
+    @DisplayName("GET /products con locationId y status filtra por el stock de esa ubicación")
+    void productosConLocationIdYStatusFiltraPorEsaUbicacion() throws Exception {
+        Location sala = ubicacion("Sala Filtro");
+        Location bodega = ubicacion("Bodega Filtro");
+        Product soloSala = producto("LOC-SALA", "Nuez solo sala", "kg", "2", "1500");
+        Product soloBodega = producto("LOC-BOD", "Almendra solo bodega", "kg", "2", "2000");
+        recibir(soloSala, sala, "L-LOC-1", "10", clock.today().plusDays(30));
+        recibir(soloBodega, bodega, "L-LOC-2", "10", clock.today().plusDays(30));
+
+        // En bodega solo 'soloBodega' tiene stock NORMAL; 'soloSala' está AGOTADO allí.
+        mvc.perform(get("/api/v1/products")
+                .param("locationId", bodega.id.toString())
+                .param("status", "NORMAL")
+                .with(user("vendedor").roles("VENTAS")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items.length()").value(1))
+            .andExpect(jsonPath("$.items[0].sku").value("LOC-BOD"))
+            .andExpect(jsonPath("$.items[0].status").value("NORMAL"));
+
+        mvc.perform(get("/api/v1/products")
+                .param("locationId", bodega.id.toString())
+                .param("status", "AGOTADO")
+                .with(user("vendedor").roles("VENTAS")))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.items.length()").value(1))
+            .andExpect(jsonPath("$.items[0].sku").value("LOC-SALA"))
+            .andExpect(jsonPath("$.items[0].status").value("AGOTADO"));
+    }
+
     private static String ventaJson(Location ubicacion, Product producto, String cantidad, String pago) {
         return """
             {"locationId": %d, "paymentMethod": "%s",

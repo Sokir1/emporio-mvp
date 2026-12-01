@@ -169,7 +169,7 @@ El paquete no trae un botón de restauración. El procedimiento es una ventana d
 
    # Redirección de stdin con Start-Process: conserva los bytes del dump
    $restauracion = Start-Process -FilePath $mariadb `
-     -ArgumentList @("--defaults-extra-file=$admin", 'emporio') `
+     -ArgumentList @("--defaults-extra-file=$admin", '--default-character-set=utf8mb4', 'emporio') `
      -RedirectStandardInput $backup -NoNewWindow -Wait -PassThru
    if ($restauracion.ExitCode -ne 0) { throw 'La restauración falló' }
    ```
@@ -364,7 +364,7 @@ Nunca borres ni edites movimientos para ocultar una diferencia. Si un movimiento
 
 ### 5.1 Cómo funciona el bloqueo
 
-`LoginAttemptService` mantiene en memoria un mapa por `usuario + IP` con ventana deslizante. Por defecto: **5 fallos en 15 minutos** bloquean el par por **15 minutos**. Además, si un par alcanza el límite, la cuenta queda bloqueada también desde otras IP (`estaBloqueadoUsuario`), de modo que cambiar de origen no reabre el acceso. Un login correcto limpia los registros de esa cuenta; un `@Scheduled` limpia los vencidos cada 5 minutos y hay un tope de 10.000 registros.
+`LoginAttemptService` mantiene en memoria un mapa por **par `usuario + IP`** con ventana deslizante. Por defecto: **5 fallos en 15 minutos** bloquean ese par por **15 minutos**. Un login correcto llama a `exito()` y limpia **solo el par que acertó**: los bloqueos de las demás IPs se conservan. La **cuenta** solo se cierra cuando hay pares bloqueados de **al menos tres IPs distintas** (`estaBloqueadoUsuario`): con una o dos IPs castigadas el dueño todavía puede entrar desde un origen nuevo; a partir de tres el patrón ya es distribuido y el `UserDetailsService` marca la cuenta como bloqueada. Antes de que Spring Security valide las credenciales, `LoginBloqueoFiltro` corta el `POST /login` de un par bloqueado, audita `LOGIN_BLOQUEADO` con el usuario y la IP del intento y redirige a `/login/bloqueado?minutos=N`. Un `@Scheduled` limpia los vencidos cada 5 minutos y hay un tope de 10.000 registros.
 
 El estado vive en la memoria del proceso: **reiniciar la aplicación borra todos los bloqueos** y también todas las sesiones. Con varias instancias, cada una lleva su propio contador; hoy la instalación es de una sola instancia. La página de bloqueo es `/login/bloqueado?minutos=N` y no revela si la contraseña era correcta. Los eventos quedan en el logger `AUDIT`:
 

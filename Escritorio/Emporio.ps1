@@ -1,4 +1,4 @@
-﻿param([ValidateSet('Iniciar','Detener','Respaldar')][string]$Accion='Iniciar',[switch]$SinAbrir)
+﻿param([ValidateSet('Iniciar','Detener','Respaldar')][string]$Accion='Iniciar',[switch]$SinAbrir,[switch]$RepararPermisos)
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)
 $appRoot=$PSScriptRoot
@@ -29,12 +29,72 @@ function Test-Database {
         return $LASTEXITCODE -eq 0
     } finally { $ErrorActionPreference=$priorPreference }
 }
+function Protect-Archivo([string]$ruta) {
+    try {
+        if (-not (Test-Path -LiteralPath $ruta)) { Write-Warning "No se encontró $ruta; revisa los permisos a mano."; return $false }
+        $drive=(Get-Item -LiteralPath $ruta -ErrorAction Stop).PSDrive
+        $letra=if ($drive) { $drive.Name } else { $null }
+        $sistemaDeArchivos=$null
+        if ($letra -and (Get-Command Get-Volume -ErrorAction SilentlyContinue)) {
+            $sistemaDeArchivos=(Get-Volume -DriveLetter $letra -ErrorAction Stop).FileSystemType
+        }
+        if (-not $sistemaDeArchivos) { Write-Warning "No se pudo verificar el sistema de archivos (UNC o sin Get-Volume): $ruta queda sin ACL."; return $false }
+        if ($sistemaDeArchivos -in @('FAT','FAT32','exFAT')) {
+            Write-Warning "El volumen $letra no admite ACL (FAT/exFAT): $ruta queda sin restricción de permisos."
+            return $false
+        }
+        $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        & icacls $ruta /inheritance:r /grant:r "*${sid}:F" /grant:r "*S-1-5-18:F" /grant:r "*S-1-5-32-544:F" | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "No se pudo restringir $ruta; revisa los permisos a mano."
+            return $false
+        }
+        return $true
+    } catch {
+        Write-Warning "No se pudieron aplicar los permisos a $ruta; revisa los permisos a mano."
+        return $false
+    }
+}
+function Repair-BackupPermissions {
+    try {
+        if (-not (Test-Path -LiteralPath $backupRoot)) { return 0 }
+        # Los .sql son dumps completos y los .tmp son restos de un dump interrumpido:
+        # a los dos se les restringe la ACL (no se borran los .tmp por si un proceso
+        # todavía los está escribiendo; proteger es idempotente).
+        $archivos=@(Get-ChildItem -LiteralPath $backupRoot -Filter '*.sql' -File)
+        $archivos+=@(Get-ChildItem -LiteralPath $backupRoot -Filter '*.tmp' -File)
+        $protegidos=0
+        foreach ($archivo in $archivos) {
+            if (Protect-Archivo $archivo.FullName) { $protegidos++ }
+        }
+        return $protegidos
+    } catch {
+        Write-Warning 'No se pudieron revisar los permisos de los respaldos anteriores.'
+        return 0
+    }
+}
 function Save-Backup([string]$filename) {
     New-Item -ItemType Directory -Path $backupRoot -Force | Out-Null
     $backupFile=Join-Path $backupRoot $filename
-    & "$mariaRoot\bin\mariadb-dump.exe" "--defaults-extra-file=$dbRootFile" --single-transaction --routines --triggers --hex-blob --default-character-set=utf8mb4 "--result-file=$backupFile" --databases emporio
-    if ($LASTEXITCODE -ne 0) { throw 'No se pudo guardar el respaldo de la base.' }
-    return $backupFile
+    $tmp="$backupFile.tmp"
+    try {
+        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        # El .tmp nace vacío y con la ACL restringida antes de que el dump lo abra:
+        # mariadb-dump trunca el archivo existente, así que hereda las 3 ACE y no
+        # queda legible para otras cuentas mientras se escribe.
+        New-Item -ItemType File -Path $tmp -Force | Out-Null
+        Protect-Archivo $tmp | Out-Null
+        & "$mariaRoot\bin\mariadb-dump.exe" "--defaults-extra-file=$dbRootFile" --single-transaction --routines --triggers --hex-blob --default-character-set=utf8mb4 "--result-file=$tmp" --databases emporio
+        if ($LASTEXITCODE -ne 0) { throw 'No se pudo guardar el respaldo de la base.' }
+        if (-not (Test-Path -LiteralPath $tmp)) { throw 'No se pudo guardar el respaldo de la base.' }
+        if ((Get-Item -LiteralPath $tmp).Length -le 0) { throw 'No se pudo guardar el respaldo de la base.' }
+        Move-Item -LiteralPath $tmp -Destination $backupFile -Force
+        Protect-Archivo $backupFile | Out-Null
+        return $backupFile
+    } catch {
+        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        throw
+    }
 }
 
 $lockHash=[System.Security.Cryptography.SHA256]::Create()
@@ -44,6 +104,12 @@ $ownsLock=$false
 try {
     try { $ownsLock=$serviceLock.WaitOne(120000) } catch [System.Threading.AbandonedMutexException] { $ownsLock=$true }
     if (-not $ownsLock) { throw 'Emporio está ocupado. Espera un momento y vuelve a intentarlo.' }
+
+if ($RepararPermisos) {
+    $revisados=Repair-BackupPermissions
+    "Permisos revisados en $revisados respaldo(s) de $backupRoot."
+    exit
+}
 
 if ($Accion -eq 'Detener') {
     $runningApp=Get-OwnedProcess $appPidFile $javaExe
@@ -138,6 +204,8 @@ if ($LASTEXITCODE -ne 0) { throw 'No se pudo abrir la base del negocio.' }
 # Las credenciales se escriben una sola vez: si el primer arranque murió a medias,
 # el siguiente completa el archivo, pero uno existente nunca se pisa.
 if (-not (Test-Path -LiteralPath $credencialesFile)) {
+    New-Item -ItemType File -Path $credencialesFile -Force | Out-Null
+    Protect-Archivo $credencialesFile | Out-Null
 @"
 EMPORIO - ACCESO INICIAL
 
@@ -154,22 +222,7 @@ Base: emporio
 Usuario: emporio_app
 Contraseña: $($settings.dbPassword)
 "@ | Set-Content -LiteralPath $credencialesFile -Encoding UTF8
-    $sistemaDeArchivos=$null
-    try {
-        if (Get-Command Get-Volume -ErrorAction SilentlyContinue) {
-            $letra=(Get-Item $dataRoot).PSDrive.Name
-            $sistemaDeArchivos=(Get-Volume -DriveLetter $letra -ErrorAction Stop).FileSystemType
-        }
-    } catch { Write-Warning 'No se pudo comprobar el sistema de archivos de la carpeta de datos.' }
-    if ($sistemaDeArchivos -in @('FAT','FAT32','exFAT')) {
-        Write-Warning "El volumen $letra no admite ACL (FAT/exFAT): CREDENCIALES.txt queda sin restricción de permisos."
-    } elseif ($sistemaDeArchivos) {
-        $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-        & icacls $credencialesFile /inheritance:r /grant:r "*$sid:F" "*S-1-5-18:F" "*S-1-5-32-544:F" | Out-Null
-        if ($LASTEXITCODE -ne 0) { Write-Warning 'No se pudo restringir CREDENCIALES.txt; revisa los permisos a mano.' }
-    } else {
-        Write-Warning 'Get-Volume no está disponible: CREDENCIALES.txt queda sin ACL.'
-    }
+    Protect-Archivo $credencialesFile | Out-Null
 }
 # La instalación anterior dejaba el TXT en la raíz del paquete: no sobrevive al arranque.
 $credencialesLegado=Join-Path $appRoot 'CREDENCIALES.txt'
@@ -191,9 +244,16 @@ for ($attempt=0;$attempt -lt 90;$attempt++) {
 }
 if (-not $appReady) { throw 'Emporio está tardando en iniciar. Revisa datos/aplicacion-salida.log.' }
 $dailyBackup='emporio-'+(Get-Date -Format 'yyyyMMdd')+'.sql'
-if (-not (Test-Path -LiteralPath (Join-Path $backupRoot $dailyBackup))) {
+$dailyPath=Join-Path $backupRoot $dailyBackup
+$dailyReady=$false
+if (Test-Path -LiteralPath $dailyPath) {
+    $dailyReady=((Get-Item -LiteralPath $dailyPath).Length -gt 0)
+}
+if (-not $dailyReady) {
     try { Save-Backup $dailyBackup | Out-Null } catch { Write-Warning 'Emporio inició, pero no se pudo guardar la copia diaria. Usa Guardar copia de seguridad en Opciones.' }
 }
+# Una pasada idempotente por arranque: deja con ACL los dumps viejos o copiados.
+Repair-BackupPermissions | Out-Null
 if (-not $SinAbrir) { Start-Process $localUrl }
 "Emporio abierto: $localUrl"
 "Credenciales de acceso en $credencialesFile."

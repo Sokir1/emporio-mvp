@@ -178,7 +178,7 @@ Flyway creates the schema, Hibernate validates it, and the application listens o
 
 `Backend/pom.xml clean verify` compiles, packages and runs **SpotBugs** with `effort=Max` and `failOnError=true`: the analysis must stay at **0 bugs**, and any new finding breaks the build. `Backend/spotbugs-exclude.xml` only documents justified false positives (the injected `EntityManager`, a Spring-bound form field and the immutable API DTO lists).
 
-`verification/pom.xml clean verify` compiles the real sources from `Backend/src/main/java`, loads the views from `Frontend` and runs the suite on in-memory H2. It needs neither MariaDB nor Docker. On the v3.0.0 release (2026-11-29) it reports **232 tests, 0 failures, 0 errors** across **100 production classes**, with **89.41% line coverage** (1,519 of 1,699 lines), **86.52% instruction coverage** (10,215 of 11,806 instructions) and **65.18% branch coverage** (599 of 919 branches). The build **enforces 87% lines and 83% instructions**; the current values clear the gate. The report is written to `verification/target/site/jacoco/index.html`.
+`verification/pom.xml clean verify` compiles the real sources from `Backend/src/main/java`, loads the views from `Frontend` and runs the suite on in-memory H2. It needs neither MariaDB nor Docker. Verified result (2026-12-01, branch `mejoras-2026-11-30`): **276 tests, 0 failures, 0 errors** across **34 suites** and **105 analyzed classes**, with **90.87% line coverage** (1,682 of 1,851 lines), **88.37% instruction coverage** (11,229 of 12,707 instructions) and **68.47% branch coverage** (710 of 1,037 branches). The build **enforces 87% lines and 83% instructions**; the current values clear the gate. The report is written to `verification/target/site/jacoco/index.html`. The `mariadb-it` suite (5 tests) was not run in this verification because it requires Docker.
 
 `ArchitectureRulesTest` runs four ArchUnit rules over all of `cl.emporio`: `service`, `model` and `repository` may not depend on `controller`, `web` or `api`; `model` may not depend on `service` or `repository`; and `api` may not reuse `controller` or `web`. A new class in any of those packages is covered without extra configuration.
 
@@ -210,7 +210,7 @@ GitHub Actions runs the build and the fast suite on Java 21 (plus Java 25 on pus
 | `Backend/src/main/java/cl/emporio/api/` | `/api/v1` controller, DTOs, RFC 7807 handler, reconciliation and OpenAPI configuration |
 | `Backend/src/main/java/cl/emporio/service/command/` | Immutable service commands (`SellCommand`, `ReceiveLotCommand`, `ProductCommand`, …) |
 | `Backend/src/main/resources/db/migration/` | `V1__inventario.sql`, `V2__indices_y_paginacion.sql`, `V3__constraints_y_indices.sql` |
-| `Frontend/` | 17 Thymeleaf page templates plus a shared layout, CSS, JavaScript and the SVG brand assets |
+| `Frontend/` | 18 Thymeleaf templates plus a shared layout (`layout.html`, 19 files), CSS, JavaScript and the SVG brand assets |
 | `Escritorio/` | C# Windows Forms + WebView2 code, launchers and startup, backup and shutdown scripts |
 | `verification/` | Independent Maven module that compiles `Backend` sources and runs the system tests on H2 or MariaDB |
 | `docker/observability/` | Prometheus configuration, Grafana provisioning and the versioned `emporio-inventario` dashboard |

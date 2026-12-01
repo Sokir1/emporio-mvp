@@ -10,8 +10,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -19,12 +21,13 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>Los intentos se agrupan por {@code usuario + IP} en un {@link ConcurrentHashMap} con
  * ventana deslizante (por defecto 15 minutos). Al alcanzar el máximo (por defecto 5) el
- * par usuario/IP queda bloqueado (por defecto 15 minutos). Al evaluar el bloqueo se mira
- * la cuenta completa: si un par usuario/IP alcanzó el límite, la cuenta queda bloqueada
- * también desde otras IP, de modo que cambiar de origen no reabre un acceso ya bloqueado.
- * (Un atacante con muchas IPs todavía podría distribuir los intentos; eso se contiene en
- * el borde, no con este contador en memoria.) Esa decisión es razonable para una
- * aplicación local/LAN de usuarios conocidos.</p>
+ * par usuario/IP queda bloqueado (por defecto 15 minutos) y un login correcto limpia solo
+ * ese par. La cuenta se considera bloqueada ({@link #estaBloqueadoUsuario(String)}) cuando
+ * hay pares bloqueados de al menos tres IPs distintas: una o dos IPs bloqueadas no dejan
+ * afuera al dueño desde otro origen, pero un patrón distribuido sí cierra la cuenta.
+ * (Un atacante con muchas IPs todavía podría forzar el bloqueo de la cuenta; el borde es
+ * la contención principal.) Esa decisión es razonable para una aplicación local/LAN de
+ * usuarios conocidos.</p>
  *
  * <p>La limpieza es periódica ({@link #limpiarExpirados()}) y también hay un tope duro de
  * registros para que un flujo de usuarios inexistentes no haga crecer el mapa sin límite.</p>
@@ -37,6 +40,8 @@ public final class LoginAttemptService {
     private static final String SEPARADOR = "\u0000";
     private static final int MAX_REGISTROS = 10_000;
     private static final int MAX_IP = 64;
+    /** Pares usuario/IP bloqueados que hacen falta para cerrar la cuenta entera. */
+    private static final int IPS_PARA_BLOQUEO_USUARIO = 3;
 
     private final int maxIntentos;
     private final Duration ventana;
@@ -67,18 +72,23 @@ public final class LoginAttemptService {
     public boolean fallo(String usuario, String ip) {
         String clave = clave(usuario, ip);
         recortarSiHaceFalta(clave);
-        Intentos intentos = registros.computeIfAbsent(clave, k -> new Intentos());
-        boolean bloqueado = intentos.fallar(reloj.instant(), maxIntentos, ventana, bloqueo);
-        if (bloqueado) log.warn("Se bloqueó temporalmente el acceso para el usuario '{}' ({} intentos fallidos)", usuario, maxIntentos);
-        return bloqueado;
+        boolean[] bloqueado = new boolean[1];
+        registros.compute(clave, (k, actual) -> {
+            Intentos intentos = actual != null ? actual : new Intentos();
+            bloqueado[0] = intentos.fallar(reloj.instant(), maxIntentos, ventana, bloqueo);
+            return intentos;
+        });
+        if (bloqueado[0]) log.warn("Se bloqueó temporalmente el acceso para el usuario '{}' ({} intentos fallidos)",
+            AuditoriaSeguridad.limpiar(usuario), maxIntentos);
+        return bloqueado[0];
     }
 
-    /** Limpia los intentos fallidos de un par usuario/IP luego de un ingreso correcto. */
+    /**
+     * Limpia los intentos fallidos del par usuario/IP que acertó. Los bloqueos de otras
+     * IPs se conservan: cambiar de origen no borra el bloqueo del atacante.
+     */
     public void exito(String usuario, String ip) {
         registros.remove(clave(usuario, ip));
-        // El bloqueo es por usuario: un ingreso correcto borra sus registros desde cualquier IP.
-        String prefijo = normalizar(usuario) + SEPARADOR;
-        registros.keySet().removeIf(k -> k.startsWith(prefijo));
     }
 
     /** Indica si el par usuario/IP está bloqueado en este momento. */
@@ -88,19 +98,31 @@ public final class LoginAttemptService {
     }
 
     /**
-     * Indica si el usuario está bloqueado desde cualquier IP. Es la comprobación que usa
-     * el {@code UserDetailsService}: el filtro de autenticación no conoce la IP cuando
-     * carga el usuario, y un bloqueo por cuenta no se puede eludir cambiando de origen.
+     * Indica si el usuario está bloqueado desde al menos tres IPs distintas. Es la
+     * comprobación que usa el {@code UserDetailsService}: un par bloqueado (o dos) no
+     * impide un login correcto desde otro origen, pero un bloqueo distribuido sí cierra
+     * la cuenta para cualquier IP.
      */
     public boolean estaBloqueadoUsuario(String usuario) {
         String prefijo = normalizar(usuario) + SEPARADOR;
         Instant ahora = reloj.instant();
+        Set<String> ipsBloqueadas = new HashSet<>(IPS_PARA_BLOQUEO_USUARIO);
         for (Map.Entry<String, Intentos> entrada : registros.entrySet()) {
-            if (entrada.getKey().startsWith(prefijo) && entrada.getValue().estaBloqueado(ahora, ventana, bloqueo)) {
-                return true;
+            String clave = entrada.getKey();
+            if (!clave.startsWith(prefijo) || !entrada.getValue().estaBloqueado(ahora, ventana, bloqueo)) {
+                continue;
             }
+            ipsBloqueadas.add(clave.substring(prefijo.length()));
+            if (ipsBloqueadas.size() >= IPS_PARA_BLOQUEO_USUARIO) return true;
         }
         return false;
+    }
+
+    /** Minutos que faltan para que un par usuario/IP pueda volver a intentar (mínimo 1). */
+    public long minutosRestantes(String usuario, String ip) {
+        Intentos intentos = registros.get(clave(usuario, ip));
+        long segundos = intentos == null ? 0 : intentos.segundosRestantes(reloj.instant());
+        return Math.max(1, (segundos + 59) / 60);
     }
 
     /** Minutos que faltan para que el usuario pueda volver a intentar (mínimo 1). */

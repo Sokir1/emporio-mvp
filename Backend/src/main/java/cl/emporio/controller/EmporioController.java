@@ -256,7 +256,13 @@ public class EmporioController {
     }
     private static String csv(String s) {
         s=s==null ? "" : s;
-        if (s.stripLeading().matches("^[=+@-].*")) s="'"+s;
+        String sinEspacios=s.stripLeading();
+        if (!sinEspacios.isEmpty()) {
+            char primero=sinEspacios.charAt(0);
+            if (primero=='=' || primero=='+' || primero=='-' || primero=='@' || primero=='\t' || primero=='\r') {
+                s="'"+s;
+            }
+        }
         return "\""+s.replace("\"","\"\"").replace('\r',' ').replace('\n',' ')+"\"";
     }
     private static int numero(Integer page) { return page==null || page<1 ? 1 : page; }
