@@ -627,11 +627,21 @@ if (saleForm) {
     select?.focus();
   });
 
-  // Con JavaScript, cambiar el lugar renueva la disponibilidad con el mismo
-  // botón GET; si hay líneas cargadas se confirma antes porque la recarga las
-  // descarta. Sin JavaScript ese botón queda visible como fallback.
+  // Con JavaScript, cambiar el lugar o pulsar el botón navega con un GET limpio
+  // (?locationId=...) para no exponer _csrf ni saleToken en la URL; si hay líneas
+  // cargadas se confirma antes porque la recarga las descarta. Sin JS el botón GET
+  // sigue funcionando como fallback.
   let lugarPrevio = '';
   if (location && availabilityButton) {
+    const recargarPorUbicacion = () => {
+      const base = availabilityButton.getAttribute('formaction') || '/ventas/nueva';
+      const destino = location.value ? `${base}?locationId=${encodeURIComponent(location.value)}` : base;
+      window.location.assign(destino);
+    };
+    availabilityButton.addEventListener('click', event => {
+      event.preventDefault();
+      recargarPorUbicacion();
+    });
     location.addEventListener('change', async () => {
       const hayLineas = [...saleForm.querySelectorAll('.sale-product-select')]
         .some(select => select.value);
@@ -651,7 +661,7 @@ if (saleForm) {
         }
       }
       lugarPrevio = location.value;
-      if (location.value) availabilityButton.click();
+      recargarPorUbicacion();
     });
   }
   if (location && !location.value && realLocations.length === 1) location.value = realLocations[0].value;

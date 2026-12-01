@@ -46,7 +46,7 @@ public class LoginBloqueoFiltro extends OncePerRequestFilter {
             filterChain.doFilter(request, response);
             return;
         }
-        long minutos = Math.max(1, intentos.minutosRestantes(usuario));
+        long minutos = Math.max(1, intentos.minutosRestantes(usuario, ip));
         auditoria.loginBloqueado(usuario, ip, identificador.obtener(request), minutos);
         AutenticacionFallidaHandler.redirigirBloqueo(request, response, minutos);
     }

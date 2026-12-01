@@ -35,20 +35,22 @@ public interface ProductRepository extends JpaRepository<Product,Long> {
           and (:q = '' or lower(p.name) like :patron escape '!'
                or lower(p.sku) like :patron escape '!'
                or exists (select 1 from Lot l join l.location loc
-                          where l.product = p and lower(loc.name) like :patron escape '!'))
+                          where l.product = p
+                            and (:locationId is null or l.location.id = :locationId)
+                            and lower(loc.name) like :patron escape '!'))
           and (:status = '' or
                (:status = 'AGOTADO' and coalesce((select sum(case when l.quantity > 0 and l.quality = 'APTO'
                         and (l.expiresOn is null or l.expiresOn >= :today) then l.quantity else 0 end)
-                    from Lot l where l.product = p), 0) = 0)
+                    from Lot l where l.product = p and (:locationId is null or l.location.id = :locationId)), 0) = 0)
                or (:status = 'BAJO' and coalesce((select sum(case when l.quantity > 0 and l.quality = 'APTO'
                         and (l.expiresOn is null or l.expiresOn >= :today) then l.quantity else 0 end)
-                    from Lot l where l.product = p), 0) > 0
+                    from Lot l where l.product = p and (:locationId is null or l.location.id = :locationId)), 0) > 0
                    and coalesce((select sum(case when l.quantity > 0 and l.quality = 'APTO'
                         and (l.expiresOn is null or l.expiresOn >= :today) then l.quantity else 0 end)
-                    from Lot l where l.product = p), 0) <= p.minimumStock)
+                    from Lot l where l.product = p and (:locationId is null or l.location.id = :locationId)), 0) <= p.minimumStock)
                or (:status = 'NORMAL' and coalesce((select sum(case when l.quantity > 0 and l.quality = 'APTO'
                         and (l.expiresOn is null or l.expiresOn >= :today) then l.quantity else 0 end)
-                    from Lot l where l.product = p), 0) > p.minimumStock))
+                    from Lot l where l.product = p and (:locationId is null or l.location.id = :locationId)), 0) > p.minimumStock))
         """)
     Page<Product> buscar(@Param("active") boolean active,
                          @Param("category") String category,
@@ -56,5 +58,6 @@ public interface ProductRepository extends JpaRepository<Product,Long> {
                          @Param("patron") String patron,
                          @Param("status") String status,
                          @Param("today") LocalDate today,
+                         @Param("locationId") Long locationId,
                          Pageable pageable);
 }

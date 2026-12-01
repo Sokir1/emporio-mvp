@@ -31,22 +31,28 @@ function Test-Database {
 }
 function Protect-Archivo([string]$ruta) {
     try {
-        if (-not (Test-Path -LiteralPath $ruta)) { Write-Warning "No se encontró $ruta; revisa los permisos a mano."; return }
-        $letra=(Get-Item -LiteralPath $ruta -ErrorAction Stop).PSDrive.Name
+        if (-not (Test-Path -LiteralPath $ruta)) { Write-Warning "No se encontró $ruta; revisa los permisos a mano."; return $false }
+        $drive=(Get-Item -LiteralPath $ruta -ErrorAction Stop).PSDrive
+        $letra=if ($drive) { $drive.Name } else { $null }
         $sistemaDeArchivos=$null
-        if (Get-Command Get-Volume -ErrorAction SilentlyContinue) {
+        if ($letra -and (Get-Command Get-Volume -ErrorAction SilentlyContinue)) {
             $sistemaDeArchivos=(Get-Volume -DriveLetter $letra -ErrorAction Stop).FileSystemType
         }
-        if (-not $sistemaDeArchivos) { Write-Warning "Get-Volume no está disponible: $ruta queda sin ACL."; return }
+        if (-not $sistemaDeArchivos) { Write-Warning "No se pudo verificar el sistema de archivos (UNC o sin Get-Volume): $ruta queda sin ACL."; return $false }
         if ($sistemaDeArchivos -in @('FAT','FAT32','exFAT')) {
             Write-Warning "El volumen $letra no admite ACL (FAT/exFAT): $ruta queda sin restricción de permisos."
-            return
+            return $false
         }
         $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-        & icacls $ruta /inheritance:r /grant:r "*$sid:F" "*S-1-5-18:F" "*S-1-5-32-544:F" | Out-Null
-        if ($LASTEXITCODE -ne 0) { Write-Warning "No se pudo restringir $ruta; revisa los permisos a mano." }
+        & icacls $ruta /inheritance:r /grant:r "*${sid}:F" /grant:r "*S-1-5-18:F" /grant:r "*S-1-5-32-544:F" | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "No se pudo restringir $ruta; revisa los permisos a mano."
+            return $false
+        }
+        return $true
     } catch {
         Write-Warning "No se pudieron aplicar los permisos a $ruta; revisa los permisos a mano."
+        return $false
     }
 }
 function Repair-BackupPermissions {
@@ -57,8 +63,11 @@ function Repair-BackupPermissions {
         # todavía los está escribiendo; proteger es idempotente).
         $archivos=@(Get-ChildItem -LiteralPath $backupRoot -Filter '*.sql' -File)
         $archivos+=@(Get-ChildItem -LiteralPath $backupRoot -Filter '*.tmp' -File)
-        foreach ($archivo in $archivos) { Protect-Archivo $archivo.FullName }
-        return $archivos.Count
+        $protegidos=0
+        foreach ($archivo in $archivos) {
+            if (Protect-Archivo $archivo.FullName) { $protegidos++ }
+        }
+        return $protegidos
     } catch {
         Write-Warning 'No se pudieron revisar los permisos de los respaldos anteriores.'
         return 0
@@ -74,13 +83,13 @@ function Save-Backup([string]$filename) {
         # mariadb-dump trunca el archivo existente, así que hereda las 3 ACE y no
         # queda legible para otras cuentas mientras se escribe.
         New-Item -ItemType File -Path $tmp -Force | Out-Null
-        Protect-Archivo $tmp
+        Protect-Archivo $tmp | Out-Null
         & "$mariaRoot\bin\mariadb-dump.exe" "--defaults-extra-file=$dbRootFile" --single-transaction --routines --triggers --hex-blob --default-character-set=utf8mb4 "--result-file=$tmp" --databases emporio
         if ($LASTEXITCODE -ne 0) { throw 'No se pudo guardar el respaldo de la base.' }
         if (-not (Test-Path -LiteralPath $tmp)) { throw 'No se pudo guardar el respaldo de la base.' }
         if ((Get-Item -LiteralPath $tmp).Length -le 0) { throw 'No se pudo guardar el respaldo de la base.' }
         Move-Item -LiteralPath $tmp -Destination $backupFile -Force
-        Protect-Archivo $backupFile
+        Protect-Archivo $backupFile | Out-Null
         return $backupFile
     } catch {
         Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
@@ -195,6 +204,8 @@ if ($LASTEXITCODE -ne 0) { throw 'No se pudo abrir la base del negocio.' }
 # Las credenciales se escriben una sola vez: si el primer arranque murió a medias,
 # el siguiente completa el archivo, pero uno existente nunca se pisa.
 if (-not (Test-Path -LiteralPath $credencialesFile)) {
+    New-Item -ItemType File -Path $credencialesFile -Force | Out-Null
+    Protect-Archivo $credencialesFile | Out-Null
 @"
 EMPORIO - ACCESO INICIAL
 
@@ -211,7 +222,7 @@ Base: emporio
 Usuario: emporio_app
 Contraseña: $($settings.dbPassword)
 "@ | Set-Content -LiteralPath $credencialesFile -Encoding UTF8
-    Protect-Archivo $credencialesFile
+    Protect-Archivo $credencialesFile | Out-Null
 }
 # La instalación anterior dejaba el TXT en la raíz del paquete: no sobrevive al arranque.
 $credencialesLegado=Join-Path $appRoot 'CREDENCIALES.txt'

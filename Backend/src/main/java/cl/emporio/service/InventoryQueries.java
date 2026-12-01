@@ -71,7 +71,7 @@ public class InventoryQueries {
         boolean sinFiltros=q.isEmpty() && cat.isEmpty() && texto(status).isEmpty();
         List<Product> encontrados=sinFiltros ? products.findByActiveTrue()
             : products.buscar(!archivados,cat,q,patron(q),archivados ? "" : estado(status),
-                clock.today(),Pageable.unpaged()).getContent();
+                clock.today(),locationId,Pageable.unpaged()).getContent();
         List<Product> ordenados=new ArrayList<>(encontrados);
         ordenados.sort(Comparator.comparing(p -> p.name,String.CASE_INSENSITIVE_ORDER));
         return filasDeStock(ordenados,locationId);
@@ -113,12 +113,12 @@ public class InventoryQueries {
         PageRequest solicitud=PageRequest.of(indice(page),tamano(size),ordenProductos(orden));
         Page<Product> pagina=sinFiltros ? products.findByActiveTrue(solicitud)
             : products.buscar(!archivados,cat,q,patron(q),archivados ? "" : estado(status),
-                clock.today(),solicitud);
+                clock.today(),locationId,solicitud);
         if (fueraDeRango(pagina)) {
             PageRequest ultima=solicitud.withPage(ultimaPagina(pagina));
             pagina=sinFiltros ? products.findByActiveTrue(ultima)
                 : products.buscar(!archivados,cat,q,patron(q),archivados ? "" : estado(status),
-                    clock.today(),ultima);
+                    clock.today(),locationId,ultima);
         }
         return new Pagina<>(filasDeStock(pagina.getContent(),locationId),pagina.getNumber()+1,
             pagina.getSize(),pagina.getTotalElements(),Math.max(1,pagina.getTotalPages()));

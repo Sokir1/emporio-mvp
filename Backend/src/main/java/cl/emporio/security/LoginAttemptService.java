@@ -72,10 +72,15 @@ public final class LoginAttemptService {
     public boolean fallo(String usuario, String ip) {
         String clave = clave(usuario, ip);
         recortarSiHaceFalta(clave);
-        Intentos intentos = registros.computeIfAbsent(clave, k -> new Intentos());
-        boolean bloqueado = intentos.fallar(reloj.instant(), maxIntentos, ventana, bloqueo);
-        if (bloqueado) log.warn("Se bloqueó temporalmente el acceso para el usuario '{}' ({} intentos fallidos)", usuario, maxIntentos);
-        return bloqueado;
+        boolean[] bloqueado = new boolean[1];
+        registros.compute(clave, (k, actual) -> {
+            Intentos intentos = actual != null ? actual : new Intentos();
+            bloqueado[0] = intentos.fallar(reloj.instant(), maxIntentos, ventana, bloqueo);
+            return intentos;
+        });
+        if (bloqueado[0]) log.warn("Se bloqueó temporalmente el acceso para el usuario '{}' ({} intentos fallidos)",
+            AuditoriaSeguridad.limpiar(usuario), maxIntentos);
+        return bloqueado[0];
     }
 
     /**
@@ -111,6 +116,13 @@ public final class LoginAttemptService {
             if (ipsBloqueadas.size() >= IPS_PARA_BLOQUEO_USUARIO) return true;
         }
         return false;
+    }
+
+    /** Minutos que faltan para que un par usuario/IP pueda volver a intentar (mínimo 1). */
+    public long minutosRestantes(String usuario, String ip) {
+        Intentos intentos = registros.get(clave(usuario, ip));
+        long segundos = intentos == null ? 0 : intentos.segundosRestantes(reloj.instant());
+        return Math.max(1, (segundos + 59) / 60);
     }
 
     /** Minutos que faltan para que el usuario pueda volver a intentar (mínimo 1). */
